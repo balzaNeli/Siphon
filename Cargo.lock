@@ -3561,12 +3561,19 @@ checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
 name = "siphon-app"
 version = "0.1.0"
 dependencies = [
+ "reqwest 0.12.28",
  "serde",
  "serde_json",
+ "siphon-core",
+ "siphon-queue",
+ "siphon-store",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
  "tauri-plugin-opener",
+ "tokio",
+ "url",
+ "uuid",
 ]
 
 [[package]]
@@ -3592,6 +3599,17 @@ dependencies = [
 [[package]]
 name = "siphon-queue"
 version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "serde",
+ "siphon-core",
+ "siphon-store",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "url",
+ "uuid",
+]
 
 [[package]]
 name = "siphon-store"

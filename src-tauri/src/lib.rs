@@ -1,7 +1,63 @@
+mod commands;
+mod dto;
+mod events;
+mod state;
+
+use std::sync::Arc;
+
+use siphon_core::http::engine::HttpDownloadEngine;
+use siphon_core::limiter::SpeedLimiter;
+use siphon_queue::manager::{QueueConfig, QueueManager};
+use siphon_store::db::Database;
+use tauri::Manager;
+
+use state::AppState;
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let data_dir = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&data_dir)?;
+            let db = Arc::new(Database::open(&data_dir.join("siphon.db"))?);
+            let settings = db.get_settings()?;
+            let limiter = Arc::new(SpeedLimiter::new(settings.global_speed_limit));
+            let engine = Arc::new(
+                HttpDownloadEngine::new(reqwest::Client::new()).with_limiter(limiter.clone()),
+            );
+            let config = QueueConfig {
+                max_active_downloads: settings.max_active_downloads,
+                connections_per_download: settings.connections_per_download,
+                min_chunk_bytes: 1024 * 1024,
+                max_retries: 10,
+                verify_hash_by_default: settings.verify_hash_by_default,
+            };
+            let queue = Arc::new(QueueManager::new(engine, db.clone(), config, limiter));
+            queue.start();
+            queue.recover()?;
+            events::forward_queue_events(app.handle(), queue.subscribe_events());
+            events::forward_telemetry(app.handle(), queue.subscribe_telemetry());
+            app.manage(AppState { queue, db });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::download_add,
+            commands::download_pause,
+            commands::download_resume,
+            commands::download_cancel,
+            commands::download_retry,
+            commands::download_update_url,
+            commands::download_remove,
+            commands::download_pause_all,
+            commands::download_resume_all,
+            commands::downloads_list,
+            commands::download_chunks,
+            commands::download_open_file,
+            commands::download_reveal,
+            commands::settings_get,
+            commands::settings_set,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
