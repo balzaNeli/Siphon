@@ -57,10 +57,38 @@ async fn downloads_a_file_without_range_support() {
 }
 
 #[tokio::test]
+async fn steals_from_a_slow_connection() {
+    let server = TestServer::spawn().await;
+    let dir = tempfile::tempdir().unwrap();
+    let engine = HttpDownloadEngine::with_config(2, 256 * 1024);
+
+    let handle = engine
+        .start(
+            DownloadTask {
+                spec: spec(&server, "/slow-range?slow_ms=50", dir.path()),
+                resume: None,
+            },
+            Arc::new(|_| {}),
+        )
+        .await
+        .unwrap();
+    let outcome = handle.wait().await.unwrap();
+
+    assert_eq!(outcome.state, DownloadState::Completed);
+    assert_eq!(
+        std::fs::read(dir.path().join("file.bin"))
+            .unwrap()
+            .as_slice(),
+        FILE.as_slice()
+    );
+    assert!(outcome.stats.steals >= 1, "nenhum roubo de chunk aconteceu");
+}
+
+#[tokio::test]
 async fn pause_stops_the_stream_and_returns_resume_state() {
     let server = TestServer::spawn().await;
     let dir = tempfile::tempdir().unwrap();
-    let engine = HttpDownloadEngine::new(reqwest::Client::new());
+    let engine = HttpDownloadEngine::with_config(1, 1024 * 1024);
     let events = Arc::new(Mutex::new(Vec::new()));
     let listener = {
         let events = events.clone();

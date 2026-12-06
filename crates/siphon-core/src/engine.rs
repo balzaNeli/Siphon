@@ -7,7 +7,7 @@ use url::Url;
 
 use crate::retry::EngineError;
 use crate::state::DownloadState;
-use crate::types::{DownloadTask, EngineStats, Probe, ResumeState};
+use crate::types::{Chunk, DownloadTask, EngineStats, Probe, ResumeState};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EngineCapabilities {
@@ -24,6 +24,7 @@ pub enum EngineEvent {
         active_connections: u16,
     },
     State(DownloadState),
+    Chunks(Vec<Chunk>),
     Error(EngineError),
 }
 
@@ -45,28 +46,28 @@ pub struct DownloadOutcome {
 }
 
 pub struct DownloadHandle {
-    control: watch::Sender<DownloadControl>,
+    control: watch::Sender<Option<DownloadControl>>,
     join: JoinHandle<Result<DownloadOutcome, EngineError>>,
 }
 
 impl DownloadHandle {
     pub(crate) fn new(
-        control: watch::Sender<DownloadControl>,
+        control: watch::Sender<Option<DownloadControl>>,
         join: JoinHandle<Result<DownloadOutcome, EngineError>>,
     ) -> Self {
         Self { control, join }
     }
 
     pub fn pause(&self) {
-        let _ = self.control.send(DownloadControl::Pause);
+        let _ = self.control.send(Some(DownloadControl::Pause));
     }
 
     pub fn cancel(&self) {
-        let _ = self.control.send(DownloadControl::Cancel);
+        let _ = self.control.send(Some(DownloadControl::Cancel));
     }
 
     pub fn update_url(&self, url: Url) {
-        let _ = self.control.send(DownloadControl::UpdateUrl(url));
+        let _ = self.control.send(Some(DownloadControl::UpdateUrl(url)));
     }
 
     pub async fn wait(self) -> Result<DownloadOutcome, EngineError> {

@@ -665,9 +665,9 @@ git commit -m "feat(core): download engine trait and single-connection http engi
 ```rust
 #[tokio::test]
 async fn steals_from_a_slow_connection() {
-    let server = TestServer::spawn().await; // /slow-range?slow_ms=400 atrasa só o primeiro range
+    let server = TestServer::spawn().await; // /slow-range?slow_ms=50 atrasa cada bloco do range que começa em 0
     let dir = tempfile::tempdir().unwrap();
-    let engine = HttpDownloadEngine::with_config(2, 1024 * 1024);
+    let engine = HttpDownloadEngine::with_config(2, 256 * 1024);
     let spec = /* url /slow-range, filename file.bin, connections 2 */;
     let handle = engine.start(DownloadTask { spec, resume: None }, Arc::new(|_| {})).await.unwrap();
     let outcome = handle.wait().await.unwrap();
