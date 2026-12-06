@@ -45,6 +45,7 @@ pub struct DownloadOutcome {
     pub stats: EngineStats,
 }
 
+#[derive(Debug)]
 pub struct DownloadHandle {
     control: watch::Sender<Option<DownloadControl>>,
     join: JoinHandle<Result<DownloadOutcome, EngineError>>,

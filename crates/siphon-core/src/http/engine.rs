@@ -3,18 +3,18 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use reqwest::header::RANGE;
+use reqwest::header::{IF_RANGE, RANGE};
 use tokio::sync::{watch, Notify};
 use tokio::task::JoinSet;
 use url::Url;
 
-use crate::chunk::plan_initial;
+use crate::chunk::{plan_initial, ChunkRange};
 use crate::engine::{
     DownloadControl, DownloadEngine, DownloadHandle, DownloadOutcome, EngineCapabilities,
     EngineEvent, ProgressListener,
 };
-use crate::http::probe::probe;
-use crate::retry::{classify_status, EngineError, ErrorKind};
+use crate::http::probe::{probe, total_from_content_range};
+use crate::retry::{classify_status, Backoff, EngineError, ErrorKind};
 use crate::scheduler::{Assignment, ChunkScheduler, SchedulerAction, SchedulerConfig, WorkerId};
 use crate::state::DownloadState;
 use crate::types::{Chunk, DownloadTask, EngineStats, Probe, ResumeState};
@@ -23,7 +23,9 @@ use crate::writer::FileWriter;
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 const CHUNK_SNAPSHOT_INTERVAL: Duration = Duration::from_secs(1);
 const IDLE_RETRY: Duration = Duration::from_millis(100);
-const MAX_REQUESTS_PER_RANGE: u32 = 10;
+const MAX_RETRIES: u32 = 10;
+const BACKOFF_BASE: Duration = Duration::from_millis(500);
+const BACKOFF_CAP: Duration = Duration::from_secs(60);
 
 pub struct HttpDownloadEngine {
     client: reqwest::Client,
@@ -70,14 +72,13 @@ impl DownloadEngine for HttpDownloadEngine {
         listener: ProgressListener,
     ) -> Result<DownloadHandle, EngineError> {
         let probed = probe(&self.client, &task.spec.url).await?;
+        if let Some(resume) = &task.resume {
+            validate_resume(&self.client, &probed, resume).await?;
+        }
+
         let (control, control_rx) = watch::channel(None::<DownloadControl>);
         let client = self.client.clone();
-
-        let multi = probed.supports_ranges
-            && probed.total_bytes.is_some()
-            && self.connections > 1
-            && task.resume.is_none();
-
+        let multi = probed.supports_ranges && probed.total_bytes.is_some() && self.connections > 1;
         let settings = EngineSettings {
             connections: self.connections.max(1),
             min_chunk: self.min_chunk,
@@ -99,6 +100,60 @@ struct EngineSettings {
     min_chunk: u64,
 }
 
+async fn validate_resume(
+    client: &reqwest::Client,
+    probed: &Probe,
+    resume: &ResumeState,
+) -> Result<(), EngineError> {
+    if !probed.supports_ranges {
+        return Err(EngineError::new(
+            ErrorKind::ResourceChanged,
+            "server no longer supports range requests",
+        ));
+    }
+    let start: u64 = resume.chunks.iter().map(|chunk| chunk.downloaded).sum();
+    if start >= resume.total_bytes {
+        return Ok(());
+    }
+    if let Some(total) = probed.total_bytes {
+        if total != resume.total_bytes {
+            return Err(EngineError::new(
+                ErrorKind::ResourceChanged,
+                "resource size changed",
+            ));
+        }
+    }
+
+    let mut request = client
+        .get(probed.final_url.clone())
+        .header(RANGE, format!("bytes={start}-"));
+    if let Some(validator) = resume.etag.clone().or_else(|| resume.last_modified.clone()) {
+        request = request.header(IF_RANGE, validator);
+    }
+    let response = request.send().await.map_err(network_error)?;
+    match response.status() {
+        reqwest::StatusCode::PARTIAL_CONTENT => {
+            if let Some(total) = total_from_content_range(&response) {
+                if total != resume.total_bytes {
+                    return Err(EngineError::new(
+                        ErrorKind::ResourceChanged,
+                        "resource size changed",
+                    ));
+                }
+            }
+            Ok(())
+        }
+        reqwest::StatusCode::OK => Err(EngineError::new(
+            ErrorKind::ResourceChanged,
+            "resource changed since the download was paused",
+        )),
+        status => Err(EngineError::new(
+            classify_status(status.as_u16()),
+            format!("resume validation failed with HTTP {status}"),
+        )),
+    }
+}
+
 async fn run_single_stream(
     client: reqwest::Client,
     task: DownloadTask,
@@ -117,60 +172,100 @@ async fn run_single_stream(
         .total_bytes
         .or_else(|| resume.as_ref().map(|state| state.total_bytes));
 
-    let writer = FileWriter::create(&path, total)?;
+    let writer = if resume.is_some() {
+        FileWriter::resume(&path, total)?
+    } else {
+        FileWriter::create(&path, total)?
+    };
     listener(EngineEvent::State(DownloadState::Downloading));
 
-    let mut request = client.get(probed.final_url.clone());
-    if start_offset > 0 {
-        request = request.header(RANGE, format!("bytes={start_offset}-"));
-    }
-    let mut response = request.send().await.map_err(network_error)?;
-    if !response.status().is_success() {
-        return Err(EngineError::new(
-            classify_status(response.status().as_u16()),
-            format!("download failed with HTTP {}", response.status()),
-        ));
-    }
-
     let mut downloaded = start_offset;
-    let mut last_emit = Instant::now();
-    loop {
-        tokio::select! {
-            changed = control.changed() => {
-                if changed.is_ok() {
-                    let action = control.borrow_and_update().clone();
-                    if matches!(action, Some(DownloadControl::Pause | DownloadControl::Cancel)) {
-                        listener(EngineEvent::Progress { downloaded_bytes: downloaded, active_connections: 0 });
-                        let state = if matches!(action, Some(DownloadControl::Pause)) { DownloadState::Paused } else { DownloadState::Cancelled };
-                        let resume = if matches!(action, Some(DownloadControl::Pause)) {
-                            let chunk = Chunk { index: 0, start: 0, end: downloaded, downloaded };
-                            listener(EngineEvent::Chunks(vec![chunk.clone()]));
-                            Some(ResumeState {
-                                total_bytes: total.unwrap_or(downloaded),
-                                etag: probed.etag.clone(),
-                                last_modified: probed.last_modified.clone(),
-                                chunks: vec![chunk],
-                            })
-                        } else {
-                            None
-                        };
-                        listener(EngineEvent::State(state));
-                        return Ok(DownloadOutcome { downloaded_bytes: downloaded, state, resume, stats: EngineStats::default() });
-                    }
+    let mut retries = 0u32;
+    let mut backoff = Backoff::new(BACKOFF_BASE, BACKOFF_CAP);
+
+    'request: loop {
+        let mut request = client.get(probed.final_url.clone());
+        if downloaded > 0 {
+            request = request.header(RANGE, format!("bytes={downloaded}-"));
+        }
+        let mut response = match request.send().await {
+            Ok(response) => response,
+            Err(error) => {
+                if error.is_timeout() || error.is_connect() || error.is_request() {
+                    retry(&mut retries, &mut backoff).await?;
+                    continue 'request;
                 }
+                return Err(network_error(error));
             }
-            chunk = response.chunk() => {
-                match chunk {
-                    Ok(Some(bytes)) => {
-                        writer.write_at(downloaded, &bytes)?;
-                        downloaded += bytes.len() as u64;
-                        if last_emit.elapsed() >= PROGRESS_INTERVAL {
-                            listener(EngineEvent::Progress { downloaded_bytes: downloaded, active_connections: 1 });
-                            last_emit = Instant::now();
+        };
+
+        let status = response.status();
+        if !status.is_success() {
+            return Err(EngineError::new(
+                classify_status(status.as_u16()),
+                format!("download failed with HTTP {status}"),
+            ));
+        }
+        if downloaded > 0 && status == reqwest::StatusCode::OK {
+            return Err(EngineError::new(
+                ErrorKind::ResourceChanged,
+                "server ignored range on resume",
+            ));
+        }
+
+        let mut last_emit = Instant::now();
+        loop {
+            tokio::select! {
+                changed = control.changed() => {
+                    if changed.is_ok() {
+                        let action = control.borrow_and_update().clone();
+                        if matches!(action, Some(DownloadControl::Pause | DownloadControl::Cancel)) {
+                            listener(EngineEvent::Progress { downloaded_bytes: downloaded, active_connections: 0 });
+                            let state = if matches!(action, Some(DownloadControl::Pause)) { DownloadState::Paused } else { DownloadState::Cancelled };
+                            let resume = if matches!(action, Some(DownloadControl::Pause)) {
+                                let chunk = Chunk { index: 0, start: 0, end: downloaded, downloaded };
+                                listener(EngineEvent::Chunks(vec![chunk.clone()]));
+                                Some(ResumeState {
+                                    total_bytes: total.unwrap_or(downloaded),
+                                    etag: probed.etag.clone(),
+                                    last_modified: probed.last_modified.clone(),
+                                    chunks: vec![chunk],
+                                })
+                            } else {
+                                None
+                            };
+                            listener(EngineEvent::State(state));
+                            return Ok(DownloadOutcome {
+                                downloaded_bytes: downloaded,
+                                state,
+                                resume,
+                                stats: EngineStats { steals: 0, retries },
+                            });
                         }
                     }
-                    Ok(None) => break,
-                    Err(error) => return Err(network_error(error)),
+                }
+                chunk = response.chunk() => {
+                    match chunk {
+                        Ok(Some(bytes)) => {
+                            writer.write_at(downloaded, &bytes)?;
+                            downloaded += bytes.len() as u64;
+                            if last_emit.elapsed() >= PROGRESS_INTERVAL {
+                                listener(EngineEvent::Progress { downloaded_bytes: downloaded, active_connections: 1 });
+                                last_emit = Instant::now();
+                            }
+                        }
+                        Ok(None) => {
+                            if total.is_some_and(|expected| downloaded < expected) {
+                                retry(&mut retries, &mut backoff).await?;
+                                continue 'request;
+                            }
+                            break 'request;
+                        }
+                        Err(_) => {
+                            retry(&mut retries, &mut backoff).await?;
+                            continue 'request;
+                        }
+                    }
                 }
             }
         }
@@ -186,7 +281,7 @@ async fn run_single_stream(
         downloaded_bytes: downloaded,
         state: DownloadState::Completed,
         resume: None,
-        stats: EngineStats::default(),
+        stats: EngineStats { steals: 0, retries },
     })
 }
 
@@ -196,6 +291,7 @@ struct MultiShared {
     downloaded: AtomicU64,
     active: AtomicU16,
     steals: AtomicU32,
+    retries: AtomicU32,
 }
 
 struct WorkerContext {
@@ -223,8 +319,43 @@ async fn run_multi(
         .total_bytes
         .expect("multi-connection requires a known size");
     let path = task.spec.destination_dir.join(&task.spec.filename);
-    let writer = Arc::new(FileWriter::create(&path, Some(total))?);
-    let ranges = plan_initial(total, settings.connections, settings.min_chunk);
+    let resume = task.resume;
+
+    let prefix = resume
+        .as_ref()
+        .map(|state| prefix_chunks(&state.chunks))
+        .unwrap_or_default();
+    let baseline: u64 = prefix.iter().map(|chunk| chunk.downloaded).sum();
+    let ranges = match &resume {
+        Some(state) => remaining_ranges(state),
+        None => plan_initial(total, settings.connections, settings.min_chunk),
+    };
+
+    let writer = Arc::new(if resume.is_some() {
+        FileWriter::resume(&path, Some(total))?
+    } else {
+        FileWriter::create(&path, Some(total))?
+    });
+
+    listener(EngineEvent::State(DownloadState::Downloading));
+
+    if ranges.is_empty() {
+        let writer = Arc::try_unwrap(writer).map_err(|_| {
+            EngineError::new(
+                ErrorKind::Network,
+                "file writers still in use after workers ended",
+            )
+        })?;
+        writer.finish()?;
+        listener(EngineEvent::State(DownloadState::Completed));
+        return Ok(DownloadOutcome {
+            downloaded_bytes: total,
+            state: DownloadState::Completed,
+            resume: None,
+            stats: EngineStats::default(),
+        });
+    }
+
     let scheduler = ChunkScheduler::new(
         ranges,
         SchedulerConfig {
@@ -235,12 +366,11 @@ async fn run_multi(
     let shared = Arc::new(MultiShared {
         scheduler: Mutex::new(scheduler),
         notify: Notify::new(),
-        downloaded: AtomicU64::new(0),
+        downloaded: AtomicU64::new(baseline),
         active: AtomicU16::new(0),
         steals: AtomicU32::new(0),
+        retries: AtomicU32::new(0),
     });
-
-    listener(EngineEvent::State(DownloadState::Downloading));
 
     let mut workers = JoinSet::new();
     for index in 0..settings.connections {
@@ -296,11 +426,10 @@ async fn run_multi(
         return Err(error);
     }
 
-    let chunks = shared.scheduler.lock().expect("scheduler").snapshot();
-    let downloaded = chunks.iter().map(|chunk| chunk.downloaded).sum::<u64>();
+    let snapshot = shared.scheduler.lock().expect("scheduler").snapshot();
     let stats = EngineStats {
         steals: shared.steals.load(Ordering::SeqCst),
-        retries: 0,
+        retries: shared.retries.load(Ordering::SeqCst),
     };
 
     if shared.scheduler.lock().expect("scheduler").is_done() {
@@ -312,53 +441,52 @@ async fn run_multi(
         })?;
         writer.finish()?;
         listener(EngineEvent::Progress {
-            downloaded_bytes: downloaded,
+            downloaded_bytes: total,
             active_connections: 0,
         });
         listener(EngineEvent::State(DownloadState::Completed));
         return Ok(DownloadOutcome {
-            downloaded_bytes: downloaded,
+            downloaded_bytes: total,
             state: DownloadState::Completed,
             resume: None,
             stats,
         });
     }
 
+    let chunks = merge_chunks(&prefix, &snapshot);
+    let downloaded: u64 = chunks.iter().map(|chunk| chunk.downloaded).sum();
     let action = control.borrow().clone();
-    match action {
-        Some(DownloadControl::Cancel) => {
-            listener(EngineEvent::Progress {
-                downloaded_bytes: downloaded,
-                active_connections: 0,
-            });
-            listener(EngineEvent::State(DownloadState::Cancelled));
-            Ok(DownloadOutcome {
-                downloaded_bytes: downloaded,
-                state: DownloadState::Cancelled,
-                resume: None,
-                stats,
-            })
-        }
-        Some(DownloadControl::Pause | DownloadControl::UpdateUrl(_)) | None => {
-            listener(EngineEvent::Progress {
-                downloaded_bytes: downloaded,
-                active_connections: 0,
-            });
-            listener(EngineEvent::Chunks(chunks.clone()));
-            listener(EngineEvent::State(DownloadState::Paused));
-            Ok(DownloadOutcome {
-                downloaded_bytes: downloaded,
-                state: DownloadState::Paused,
-                resume: Some(ResumeState {
-                    total_bytes: total,
-                    etag: probed.etag.clone(),
-                    last_modified: probed.last_modified.clone(),
-                    chunks,
-                }),
-                stats,
-            })
-        }
+    if matches!(action, Some(DownloadControl::Cancel)) {
+        listener(EngineEvent::Progress {
+            downloaded_bytes: downloaded,
+            active_connections: 0,
+        });
+        listener(EngineEvent::State(DownloadState::Cancelled));
+        return Ok(DownloadOutcome {
+            downloaded_bytes: downloaded,
+            state: DownloadState::Cancelled,
+            resume: None,
+            stats,
+        });
     }
+
+    listener(EngineEvent::Progress {
+        downloaded_bytes: downloaded,
+        active_connections: 0,
+    });
+    listener(EngineEvent::Chunks(chunks.clone()));
+    listener(EngineEvent::State(DownloadState::Paused));
+    Ok(DownloadOutcome {
+        downloaded_bytes: downloaded,
+        state: DownloadState::Paused,
+        resume: Some(ResumeState {
+            total_bytes: total,
+            etag: probed.etag.clone(),
+            last_modified: probed.last_modified.clone(),
+            chunks,
+        }),
+        stats,
+    })
 }
 
 async fn worker(
@@ -441,22 +569,13 @@ async fn download_assignment(
     control: &mut watch::Receiver<Option<DownloadControl>>,
     worker: WorkerId,
 ) -> Result<bool, EngineError> {
-    let mut requests = 0u32;
+    let mut retries = 0u32;
+    let mut backoff = Backoff::new(BACKOFF_BASE, BACKOFF_CAP);
     loop {
         let end = assignment.end.load(Ordering::SeqCst);
         let pos = assignment.position.load(Ordering::SeqCst);
         if pos >= end {
             return Ok(true);
-        }
-        requests += 1;
-        if requests > MAX_REQUESTS_PER_RANGE {
-            return Err(EngineError::new(
-                ErrorKind::Network,
-                format!(
-                    "range {}-{end} kept closing before completion",
-                    assignment.start
-                ),
-            ));
         }
 
         context.shared.active.fetch_add(1, Ordering::SeqCst);
@@ -467,10 +586,16 @@ async fn download_assignment(
         let result = stream_range(request, context, assignment, control, worker).await;
         context.shared.active.fetch_sub(1, Ordering::SeqCst);
 
-        match result? {
-            RangeEnd::Complete => return Ok(true),
-            RangeEnd::Interrupted => return Ok(false),
-            RangeEnd::Closed => continue,
+        match result {
+            Ok(RangeEnd::Complete) => return Ok(true),
+            Ok(RangeEnd::Interrupted) => return Ok(false),
+            Ok(RangeEnd::Closed) => {
+                retry_shared(&context.shared, &mut retries, &mut backoff).await?
+            }
+            Err(error) if error.is_retryable() => {
+                retry_shared(&context.shared, &mut retries, &mut backoff).await?
+            }
+            Err(error) => return Err(error),
         }
     }
 }
@@ -535,6 +660,67 @@ async fn stream_range(
             }
         }
     }
+}
+
+async fn retry(retries: &mut u32, backoff: &mut Backoff) -> Result<(), EngineError> {
+    if *retries >= MAX_RETRIES {
+        return Err(EngineError::new(ErrorKind::Network, "retry limit reached"));
+    }
+    *retries += 1;
+    tokio::time::sleep(backoff.next_delay(fastrand::f64())).await;
+    Ok(())
+}
+
+async fn retry_shared(
+    shared: &MultiShared,
+    retries: &mut u32,
+    backoff: &mut Backoff,
+) -> Result<(), EngineError> {
+    if *retries >= MAX_RETRIES {
+        return Err(EngineError::new(ErrorKind::Network, "retry limit reached"));
+    }
+    *retries += 1;
+    shared.retries.fetch_add(1, Ordering::SeqCst);
+    tokio::time::sleep(backoff.next_delay(fastrand::f64())).await;
+    Ok(())
+}
+
+fn prefix_chunks(chunks: &[Chunk]) -> Vec<Chunk> {
+    chunks
+        .iter()
+        .filter(|chunk| chunk.downloaded > 0)
+        .map(|chunk| Chunk {
+            index: chunk.index,
+            start: chunk.start,
+            end: chunk.start + chunk.downloaded,
+            downloaded: chunk.downloaded,
+        })
+        .collect()
+}
+
+fn remaining_ranges(state: &ResumeState) -> Vec<ChunkRange> {
+    state
+        .chunks
+        .iter()
+        .filter_map(|chunk| {
+            let start = chunk.start + chunk.downloaded;
+            (start < chunk.end).then_some(ChunkRange {
+                start,
+                end: chunk.end,
+            })
+        })
+        .collect()
+}
+
+fn merge_chunks(prefix: &[Chunk], downloaded: &[Chunk]) -> Vec<Chunk> {
+    let mut all = Vec::with_capacity(prefix.len() + downloaded.len());
+    all.extend(prefix.iter().cloned());
+    all.extend(downloaded.iter().cloned());
+    all.sort_by_key(|chunk| chunk.start);
+    for (index, chunk) in all.iter_mut().enumerate() {
+        chunk.index = index as u32;
+    }
+    all
 }
 
 fn network_error(error: reqwest::Error) -> EngineError {

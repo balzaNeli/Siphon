@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use siphon_core::engine::{DownloadEngine, EngineEvent};
 use siphon_core::http::engine::HttpDownloadEngine;
+use siphon_core::retry::ErrorKind;
 use siphon_core::state::DownloadState;
 use siphon_core::types::{DownloadSpec, DownloadTask};
 use support::{TestServer, FILE};
@@ -18,6 +19,148 @@ fn spec(server: &TestServer, path: &str, dir: &std::path::Path) -> DownloadSpec 
         filename: "file.bin".to_string(),
         connections: 4,
     }
+}
+
+async fn wait_for_progress(events: &Arc<Mutex<Vec<EngineEvent>>>) {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let progressed = events.lock().unwrap().iter().any(|event| {
+                matches!(
+                    event,
+                    EngineEvent::Progress { downloaded_bytes, .. } if *downloaded_bytes > 0
+                )
+            });
+            if progressed {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("no progress before timeout");
+}
+
+#[tokio::test]
+async fn resumes_from_saved_chunks() {
+    let server = TestServer::spawn().await;
+    let dir = tempfile::tempdir().unwrap();
+    let engine = HttpDownloadEngine::with_config(2, 256 * 1024);
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let listener = {
+        let events = events.clone();
+        Arc::new(move |event| events.lock().unwrap().push(event))
+    };
+    let download_spec = spec(&server, "/slow?delay_ms=20", dir.path());
+
+    let handle = engine
+        .start(
+            DownloadTask {
+                spec: download_spec.clone(),
+                resume: None,
+            },
+            listener,
+        )
+        .await
+        .unwrap();
+    wait_for_progress(&events).await;
+    handle.pause();
+    let outcome = handle.wait().await.unwrap();
+    assert_eq!(outcome.state, DownloadState::Paused);
+    let resume = outcome.resume.expect("resume state");
+    assert!(outcome.downloaded_bytes < FILE.len() as u64);
+
+    let handle = engine
+        .start(
+            DownloadTask {
+                spec: download_spec,
+                resume: Some(resume),
+            },
+            Arc::new(|_| {}),
+        )
+        .await
+        .unwrap();
+    let outcome = handle.wait().await.unwrap();
+    assert_eq!(outcome.state, DownloadState::Completed);
+    assert_eq!(
+        std::fs::read(dir.path().join("file.bin"))
+            .unwrap()
+            .as_slice(),
+        FILE.as_slice()
+    );
+}
+
+#[tokio::test]
+async fn rejects_resume_when_resource_changed() {
+    let server = TestServer::spawn().await;
+    let dir = tempfile::tempdir().unwrap();
+    let engine = HttpDownloadEngine::with_config(1, 1024 * 1024);
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let listener = {
+        let events = events.clone();
+        Arc::new(move |event| events.lock().unwrap().push(event))
+    };
+    let download_spec = spec(&server, "/changed", dir.path());
+
+    let handle = engine
+        .start(
+            DownloadTask {
+                spec: download_spec.clone(),
+                resume: None,
+            },
+            listener,
+        )
+        .await
+        .unwrap();
+    wait_for_progress(&events).await;
+    handle.pause();
+    let outcome = handle.wait().await.unwrap();
+    let resume = outcome.resume.expect("resume state");
+    let file_before = std::fs::read(dir.path().join("file.bin")).unwrap();
+
+    server.set_changed(true);
+    let error = engine
+        .start(
+            DownloadTask {
+                spec: download_spec,
+                resume: Some(resume),
+            },
+            Arc::new(|_| {}),
+        )
+        .await
+        .expect_err("resume should be rejected");
+    assert_eq!(error.kind, ErrorKind::ResourceChanged);
+    assert_eq!(
+        std::fs::read(dir.path().join("file.bin")).unwrap(),
+        file_before
+    );
+}
+
+#[tokio::test]
+async fn retries_transient_connection_drops() {
+    let server = TestServer::spawn().await;
+    let dir = tempfile::tempdir().unwrap();
+    let engine = HttpDownloadEngine::with_config(1, 1024 * 1024);
+
+    let handle = engine
+        .start(
+            DownloadTask {
+                spec: spec(&server, "/flaky", dir.path()),
+                resume: None,
+            },
+            Arc::new(|_| {}),
+        )
+        .await
+        .unwrap();
+    let outcome = handle.wait().await.unwrap();
+
+    assert_eq!(outcome.state, DownloadState::Completed);
+    assert!(outcome.stats.retries >= 2, "esperava ao menos 2 retries");
+    assert_eq!(
+        std::fs::read(dir.path().join("file.bin"))
+            .unwrap()
+            .as_slice(),
+        FILE.as_slice()
+    );
 }
 
 #[tokio::test]

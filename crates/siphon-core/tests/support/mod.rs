@@ -1,5 +1,6 @@
 #![allow(dead_code)]
 
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
@@ -15,6 +16,9 @@ use url::Url;
 pub static FILE: LazyLock<Vec<u8>> =
     LazyLock::new(|| (0..2 * 1024 * 1024).map(|i| (i % 251) as u8).collect());
 
+pub static DIFFERENT: LazyLock<Vec<u8>> =
+    LazyLock::new(|| FILE.iter().rev().copied().take(FILE.len() / 2).collect());
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoggedRequest {
     pub method: String,
@@ -23,7 +27,29 @@ pub struct LoggedRequest {
 }
 
 #[derive(Clone, Default)]
-pub struct Log(Arc<Mutex<Vec<LoggedRequest>>>);
+pub struct Log {
+    entries: Arc<Mutex<Vec<LoggedRequest>>>,
+    changed: Arc<AtomicBool>,
+    flaky: Arc<AtomicUsize>,
+}
+
+impl Log {
+    pub fn requests(&self) -> Vec<LoggedRequest> {
+        self.entries.lock().unwrap().clone()
+    }
+
+    pub fn set_changed(&self, value: bool) {
+        self.changed.store(value, Ordering::SeqCst);
+    }
+
+    fn is_changed(&self) -> bool {
+        self.changed.load(Ordering::SeqCst)
+    }
+
+    fn should_drop(&self) -> bool {
+        self.flaky.fetch_add(1, Ordering::SeqCst) < 2
+    }
+}
 
 pub struct TestServer {
     base: Url,
@@ -41,6 +67,8 @@ impl TestServer {
             .route("/disposition", any(disposition))
             .route("/slow", any(slow))
             .route("/slow-range", any(slow_range))
+            .route("/changed", any(changed))
+            .route("/flaky", any(flaky))
             .with_state(log.clone());
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -58,19 +86,23 @@ impl TestServer {
     }
 
     pub fn requests(&self) -> Vec<LoggedRequest> {
-        self.log.0.lock().unwrap().clone()
+        self.log.requests()
+    }
+
+    pub fn set_changed(&self, value: bool) {
+        self.log.set_changed(value);
     }
 }
 
 fn record(log: &Log, method: &Method, path: &str, headers: &HeaderMap) {
-    log.0.lock().unwrap().push(LoggedRequest {
+    log.entries.lock().unwrap().push(LoggedRequest {
         method: method.to_string(),
         path: path.to_string(),
-        range: parse_range(headers),
+        range: parse_range(headers, FILE.len() as u64),
     });
 }
 
-fn parse_range(headers: &HeaderMap) -> Option<(u64, u64)> {
+fn parse_range(headers: &HeaderMap, total: u64) -> Option<(u64, u64)> {
     let spec = headers
         .get(header::RANGE)?
         .to_str()
@@ -79,19 +111,22 @@ fn parse_range(headers: &HeaderMap) -> Option<(u64, u64)> {
     let (start, end) = spec.split_once('-')?;
     let start = start.parse().ok()?;
     let end = if end.is_empty() {
-        FILE.len() as u64 - 1
+        total.saturating_sub(1)
     } else {
         end.parse().ok()?
     };
     Some((start, end))
 }
 
-fn head_headers(accept_ranges: bool) -> Response<Body> {
+fn head_headers(total: u64, accept_ranges: bool, etag: Option<&str>) -> Response<Body> {
     let mut builder = Response::builder()
         .status(StatusCode::OK)
-        .header(header::CONTENT_LENGTH, FILE.len().to_string());
+        .header(header::CONTENT_LENGTH, total.to_string());
     if accept_ranges {
         builder = builder.header(header::ACCEPT_RANGES, "bytes");
+    }
+    if let Some(etag) = etag {
+        builder = builder.header(header::ETAG, etag);
     }
     builder.body(Body::empty()).unwrap()
 }
@@ -128,18 +163,30 @@ fn with_range(start: u64, end: u64) -> Response<Body> {
         .unwrap()
 }
 
+fn slow_stream(
+    data: Vec<u8>,
+    delay: Duration,
+    slow_all: bool,
+) -> impl futures_util::Stream<Item = Result<Bytes, std::io::Error>> {
+    futures_util::stream::unfold((data, 0usize), move |(data, offset)| async move {
+        if offset >= data.len() {
+            return None;
+        }
+        if slow_all {
+            tokio::time::sleep(delay).await;
+        }
+        let end = (offset + 64 * 1024).min(data.len());
+        let chunk = Bytes::copy_from_slice(&data[offset..end]);
+        Some((Ok::<_, std::io::Error>(chunk), (data, end)))
+    })
+}
+
 async fn file(State(log): State<Log>, method: Method, headers: HeaderMap) -> Response<Body> {
     record(&log, &method, "/file.bin", &headers);
     if method == Method::HEAD {
-        return Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_LENGTH, FILE.len().to_string())
-            .header(header::ACCEPT_RANGES, "bytes")
-            .header(header::ETAG, "\"v1\"")
-            .body(Body::empty())
-            .unwrap();
+        return head_headers(FILE.len() as u64, true, Some("\"v1\""));
     }
-    match parse_range(&headers) {
+    match parse_range(&headers, FILE.len() as u64) {
         Some((start, end)) => with_range(start, end),
         None => full(true),
     }
@@ -153,7 +200,7 @@ async fn no_head(State(log): State<Log>, method: Method, headers: HeaderMap) -> 
             .body(Body::empty())
             .unwrap();
     }
-    match parse_range(&headers) {
+    match parse_range(&headers, FILE.len() as u64) {
         Some((start, end)) => with_range(start, end),
         None => full(true),
     }
@@ -162,7 +209,7 @@ async fn no_head(State(log): State<Log>, method: Method, headers: HeaderMap) -> 
 async fn no_range(State(log): State<Log>, method: Method, headers: HeaderMap) -> Response<Body> {
     record(&log, &method, "/no-range", &headers);
     if method == Method::HEAD {
-        head_headers(false)
+        head_headers(FILE.len() as u64, false, None)
     } else {
         full(false)
     }
@@ -177,6 +224,22 @@ async fn redirect(State(log): State<Log>, method: Method, headers: HeaderMap) ->
         .unwrap()
 }
 
+async fn disposition(State(log): State<Log>, method: Method, headers: HeaderMap) -> Response<Body> {
+    record(&log, &method, "/disposition", &headers);
+    let builder = Response::builder()
+        .status(StatusCode::OK)
+        .header(
+            header::CONTENT_DISPOSITION,
+            "attachment; filename*=UTF-8''Relat%C3%B3rio%20final.pdf",
+        )
+        .header(header::CONTENT_LENGTH, FILE.len().to_string());
+    if method == Method::HEAD {
+        builder.body(Body::empty()).unwrap()
+    } else {
+        builder.body(Body::from(FILE.clone())).unwrap()
+    }
+}
+
 #[derive(Deserialize)]
 struct SlowParams {
     delay_ms: Option<u64>,
@@ -189,7 +252,7 @@ async fn slow(
     Query(params): Query<SlowParams>,
 ) -> Response<Body> {
     record(&log, &method, "/slow", &headers);
-    let range = parse_range(&headers);
+    let range = parse_range(&headers, FILE.len() as u64);
     let total = FILE.len() as u64;
     let (start, end) = range.unwrap_or((0, total - 1));
     let start = start.min(total - 1) as usize;
@@ -199,24 +262,10 @@ async fn slow(
     let delay = Duration::from_millis(params.delay_ms.unwrap_or(50));
 
     if method == Method::HEAD {
-        return Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_LENGTH, data.len().to_string())
-            .header(header::ACCEPT_RANGES, "bytes")
-            .body(Body::empty())
-            .unwrap();
+        return head_headers(body_len as u64, true, None);
     }
 
-    let stream = futures_util::stream::unfold((data, 0usize), move |(data, offset)| async move {
-        if offset >= data.len() {
-            return None;
-        }
-        tokio::time::sleep(delay).await;
-        let end = (offset + 64 * 1024).min(data.len());
-        let chunk = Bytes::copy_from_slice(&data[offset..end]);
-        Some((Ok::<_, std::io::Error>(chunk), (data, end)))
-    });
-
+    let stream = slow_stream(data, delay, true);
     let status = if range.is_some() {
         StatusCode::PARTIAL_CONTENT
     } else {
@@ -247,7 +296,7 @@ async fn slow_range(
     Query(params): Query<SlowRangeParams>,
 ) -> Response<Body> {
     record(&log, &method, "/slow-range", &headers);
-    let range = parse_range(&headers);
+    let range = parse_range(&headers, FILE.len() as u64);
     let total = FILE.len() as u64;
     let (start, end) = range.unwrap_or((0, total - 1));
     let start = start.min(total - 1) as usize;
@@ -255,29 +304,13 @@ async fn slow_range(
     let data = FILE[start..=end].to_vec();
     let body_len = data.len();
     let delay = Duration::from_millis(params.slow_ms.unwrap_or(50));
-    let slow = start == 0;
+    let slow_all = start == 0;
 
     if method == Method::HEAD {
-        return Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_LENGTH, body_len.to_string())
-            .header(header::ACCEPT_RANGES, "bytes")
-            .body(Body::empty())
-            .unwrap();
+        return head_headers(body_len as u64, true, None);
     }
 
-    let stream = futures_util::stream::unfold((data, 0usize), move |(data, offset)| async move {
-        if offset >= data.len() {
-            return None;
-        }
-        if slow {
-            tokio::time::sleep(delay).await;
-        }
-        let end = (offset + 64 * 1024).min(data.len());
-        let chunk = Bytes::copy_from_slice(&data[offset..end]);
-        Some((Ok::<_, std::io::Error>(chunk), (data, end)))
-    });
-
+    let stream = slow_stream(data, delay, slow_all);
     let status = if range.is_some() {
         StatusCode::PARTIAL_CONTENT
     } else {
@@ -296,18 +329,94 @@ async fn slow_range(
     builder.body(Body::from_stream(stream)).unwrap()
 }
 
-async fn disposition(State(log): State<Log>, method: Method, headers: HeaderMap) -> Response<Body> {
-    record(&log, &method, "/disposition", &headers);
-    let builder = Response::builder()
-        .status(StatusCode::OK)
-        .header(
-            header::CONTENT_DISPOSITION,
-            "attachment; filename*=UTF-8''Relat%C3%B3rio%20final.pdf",
-        )
-        .header(header::CONTENT_LENGTH, FILE.len().to_string());
-    if method == Method::HEAD {
-        builder.body(Body::empty()).unwrap()
+async fn changed(State(log): State<Log>, method: Method, headers: HeaderMap) -> Response<Body> {
+    record(&log, &method, "/changed", &headers);
+    let data = if log.is_changed() {
+        DIFFERENT.clone()
     } else {
-        builder.body(Body::from(FILE.clone())).unwrap()
+        FILE.clone()
+    };
+    let etag = if log.is_changed() { "\"v2\"" } else { "\"v1\"" };
+    let total = data.len() as u64;
+    let range = parse_range(&headers, total);
+
+    if method == Method::HEAD {
+        return head_headers(total, true, Some(etag));
     }
+
+    let if_range = headers
+        .get(header::IF_RANGE)
+        .and_then(|value| value.to_str().ok());
+    let honor_range = range.is_some() && if_range.is_none_or(|validator| validator == etag);
+    let (start, end) = if honor_range {
+        range.unwrap()
+    } else {
+        (0, total - 1)
+    };
+    let start = start.min(total - 1) as usize;
+    let end = end.min(total - 1) as usize;
+    let payload = data[start..=end].to_vec();
+    let body_len = payload.len();
+
+    let stream = slow_stream(payload, Duration::from_millis(20), true);
+    let mut builder = Response::builder()
+        .status(if honor_range {
+            StatusCode::PARTIAL_CONTENT
+        } else {
+            StatusCode::OK
+        })
+        .header(header::CONTENT_LENGTH, body_len.to_string())
+        .header(header::ACCEPT_RANGES, "bytes")
+        .header(header::ETAG, etag);
+    if honor_range {
+        builder = builder.header(
+            header::CONTENT_RANGE,
+            format!("bytes {start}-{end}/{total}"),
+        );
+    }
+    builder.body(Body::from_stream(stream)).unwrap()
+}
+
+async fn flaky(State(log): State<Log>, method: Method, headers: HeaderMap) -> Response<Body> {
+    record(&log, &method, "/flaky", &headers);
+    let total = FILE.len() as u64;
+    let range = parse_range(&headers, total);
+    let (start, end) = range.unwrap_or((0, total - 1));
+    let start = start.min(total - 1) as usize;
+    let end = end.min(total - 1) as usize;
+    let payload = FILE[start..=end].to_vec();
+    let body_len = payload.len() as u64;
+
+    if method == Method::HEAD {
+        return head_headers(total, true, None);
+    }
+
+    let mut builder = Response::builder()
+        .status(if range.is_some() {
+            StatusCode::PARTIAL_CONTENT
+        } else {
+            StatusCode::OK
+        })
+        .header(header::CONTENT_LENGTH, body_len.to_string())
+        .header(header::ACCEPT_RANGES, "bytes");
+    if range.is_some() {
+        builder = builder.header(
+            header::CONTENT_RANGE,
+            format!("bytes {start}-{end}/{total}"),
+        );
+    }
+
+    if log.should_drop() {
+        let cut = payload.len().min(8192);
+        let stream = futures_util::stream::iter(vec![
+            Ok::<_, std::io::Error>(Bytes::copy_from_slice(&payload[..cut])),
+            Err(std::io::Error::new(
+                std::io::ErrorKind::ConnectionReset,
+                "flaky connection",
+            )),
+        ]);
+        return builder.body(Body::from_stream(stream)).unwrap();
+    }
+
+    builder.body(Body::from(payload)).unwrap()
 }

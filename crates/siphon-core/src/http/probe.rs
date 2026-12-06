@@ -85,7 +85,7 @@ fn content_length(response: &Response) -> Option<u64> {
         .and_then(|value| value.parse().ok())
 }
 
-fn total_from_content_range(response: &Response) -> Option<u64> {
+pub(crate) fn total_from_content_range(response: &Response) -> Option<u64> {
     response
         .headers()
         .get(CONTENT_RANGE)

@@ -30,6 +30,22 @@ impl FileWriter {
         Ok(Self { file })
     }
 
+    /// Opens an existing partial file for resuming, without truncating it.
+    pub fn resume(path: &Path, total_size: Option<u64>) -> Result<Self, EngineError> {
+        let file = File::options()
+            .read(true)
+            .write(true)
+            .open(path)
+            .map_err(|err| map_io_error(&err))?;
+        if let Some(size) = total_size {
+            let current = file.metadata().map_err(|err| map_io_error(&err))?.len();
+            if current != size {
+                file.set_len(size).map_err(|err| map_io_error(&err))?;
+            }
+        }
+        Ok(Self { file })
+    }
+
     pub fn write_at(&self, offset: u64, data: &[u8]) -> Result<(), EngineError> {
         #[cfg(windows)]
         let written = self.file.seek_write(data, offset);
