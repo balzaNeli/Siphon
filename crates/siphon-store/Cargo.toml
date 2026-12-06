@@ -1,0 +1,4 @@
+[package]
+name = "siphon-store"
+version.workspace = true
+edition.workspace = true

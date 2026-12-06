@@ -1,0 +1,4 @@
+[package]
+name = "siphon-queue"
+version.workspace = true
+edition.workspace = true
