@@ -1,4 +1,4 @@
-import { useDownloadsStore } from "./downloads";
+import { useDownloadsStore, visibleDownloads } from "./downloads";
 import type { DownloadView, TelemetryBatch } from "../types";
 
 function downloadFixture(overrides: Partial<DownloadView> = {}): DownloadView {
@@ -18,6 +18,22 @@ function downloadFixture(overrides: Partial<DownloadView> = {}): DownloadView {
     createdAt: 1,
     ...overrides,
   };
+}
+
+function seedDownloads(): void {
+  const items = {
+    d1: downloadFixture({ id: "d1", state: "downloading", filename: "alpha.zip", createdAt: 3 }),
+    d2: downloadFixture({ id: "d2", state: "downloading", filename: "beta.zip", createdAt: 2 }),
+    d3: downloadFixture({ id: "d3", state: "paused", filename: "gamma.zip", createdAt: 1 }),
+  };
+  useDownloadsStore.setState({
+    items,
+    order: ["d1", "d2", "d3"],
+    statusFilter: "all",
+    categoryFilter: null,
+    search: "",
+    selectedId: null,
+  });
 }
 
 it("merges telemetry into the downloads store", () => {
@@ -41,4 +57,22 @@ it("merges telemetry into the downloads store", () => {
 
   expect(useDownloadsStore.getState().items["d1"]?.downloadedBytes).toBe(500);
   expect(useDownloadsStore.getState().totals.downBps).toBe(250);
+});
+
+it("filters by status and search", () => {
+  seedDownloads();
+  useDownloadsStore.getState().setStatusFilter("active");
+  expect(visibleDownloads(useDownloadsStore.getState())).toHaveLength(2);
+  useDownloadsStore.getState().setSearch("beta");
+  expect(visibleDownloads(useDownloadsStore.getState())).toHaveLength(1);
+});
+
+it("navigates selection with next and previous", () => {
+  seedDownloads();
+  useDownloadsStore.getState().selectNext();
+  expect(useDownloadsStore.getState().selectedId).toBe("d1");
+  useDownloadsStore.getState().selectNext();
+  expect(useDownloadsStore.getState().selectedId).toBe("d2");
+  useDownloadsStore.getState().selectPrevious();
+  expect(useDownloadsStore.getState().selectedId).toBe("d1");
 });

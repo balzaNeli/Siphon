@@ -1,0 +1,84 @@
+import { ipc } from "../../lib/ipc";
+import type { DownloadView } from "../../types";
+import { Button } from "../ui/Button";
+
+const runningStates = new Set(["downloading", "probing", "retrying"]);
+
+function Icon({ path }: { path: string }) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+      <path d={path} fill="currentColor" />
+    </svg>
+  );
+}
+
+const ICONS = {
+  pause: "M4 3h3v10H4zM9 3h3v10H9z",
+  play: "M4 2l9 6-9 6z",
+  cancel: "M3.7 2.3 8 6.6l4.3-4.3 1.4 1.4L9.4 8l4.3 4.3-1.4 1.4L8 9.4l-4.3 4.3-1.4-1.4L6.6 8 2.3 3.7z",
+  refresh: "M8 2a6 6 0 1 0 5.7 8h-2.1A4 4 0 1 1 8 4c1.1 0 2.1.5 2.8 1.2L8 8h6V2l-2.2 2.2A5.9 5.9 0 0 0 8 2z",
+  folder: "M1 3h5l1 2h8v8H1z",
+  file: "M3 1h7l3 3v11H3zm6 1v3h3",
+} as const;
+
+interface DownloadActionsProps {
+  download: DownloadView;
+  onUpdateUrl?: (id: string) => void;
+}
+
+export function DownloadActions({ download, onUpdateUrl }: DownloadActionsProps) {
+  const canPause = runningStates.has(download.state);
+  const canResume = download.state === "paused" || download.state === "queued";
+  const canUpdateUrl = download.state === "awaitingUrl";
+  const canCancel =
+    download.state !== "completed" &&
+    download.state !== "failed" &&
+    download.state !== "cancelled";
+  const isDone = download.state === "completed";
+  const isFailed = download.state === "failed";
+
+  return (
+    <div className="download-actions">
+      {canPause && (
+        <Button variant="icon" aria-label="Pausar" onClick={() => void ipc.pause(download.id)}>
+          <Icon path={ICONS.pause} />
+        </Button>
+      )}
+      {canResume && (
+        <Button variant="icon" aria-label="Retomar" onClick={() => void ipc.resume(download.id)}>
+          <Icon path={ICONS.play} />
+        </Button>
+      )}
+      {canUpdateUrl && (
+        <Button
+          variant="secondary"
+          aria-label="Atualizar URL"
+          onClick={() => onUpdateUrl?.(download.id)}
+        >
+          <Icon path={ICONS.refresh} />
+          Atualizar URL
+        </Button>
+      )}
+      {isFailed && (
+        <Button variant="icon" aria-label="Tentar novamente" onClick={() => void ipc.retry(download.id)}>
+          <Icon path={ICONS.refresh} />
+        </Button>
+      )}
+      {isDone && (
+        <>
+          <Button variant="icon" aria-label="Abrir arquivo" onClick={() => void ipc.openFile(download.id)}>
+            <Icon path={ICONS.file} />
+          </Button>
+          <Button variant="icon" aria-label="Abrir pasta" onClick={() => void ipc.reveal(download.id)}>
+            <Icon path={ICONS.folder} />
+          </Button>
+        </>
+      )}
+      {canCancel && (
+        <Button variant="icon" aria-label="Cancelar" onClick={() => void ipc.cancel(download.id)}>
+          <Icon path={ICONS.cancel} />
+        </Button>
+      )}
+    </div>
+  );
+}

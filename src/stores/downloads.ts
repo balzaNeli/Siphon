@@ -9,7 +9,7 @@ import type {
   TelemetryTotals,
 } from "../types";
 
-interface DownloadsState {
+export interface DownloadsState {
   items: Record<string, DownloadView>;
   order: string[];
   totals: TelemetryTotals;
@@ -23,6 +23,44 @@ interface DownloadsState {
   setCategoryFilter: (filter: CategoryFilter) => void;
   setSearch: (search: string) => void;
   select: (id: string | null) => void;
+  selectNext: () => void;
+  selectPrevious: () => void;
+}
+
+function matchesStatus(download: DownloadView, filter: StatusFilter): boolean {
+  switch (filter) {
+    case "active":
+      return (
+        download.state === "downloading" ||
+        download.state === "probing" ||
+        download.state === "retrying" ||
+        download.state === "awaitingUrl" ||
+        download.state === "verifying"
+      );
+    case "queued":
+      return download.state === "queued";
+    case "completed":
+      return download.state === "completed";
+    default:
+      return true;
+  }
+}
+
+export function visibleDownloads(state: DownloadsState): DownloadView[] {
+  const query = state.search.trim().toLowerCase();
+  return state.order
+    .map((id) => state.items[id])
+    .filter((download): download is DownloadView => Boolean(download))
+    .filter((download) => matchesStatus(download, state.statusFilter))
+    .filter((download) => !state.categoryFilter || download.category === state.categoryFilter)
+    .filter(
+      (download) =>
+        !query ||
+        download.filename.toLowerCase().includes(query) ||
+        download.host.toLowerCase().includes(query) ||
+        download.url.toLowerCase().includes(query),
+    )
+    .sort((a, b) => b.createdAt - a.createdAt);
 }
 
 export const useDownloadsStore = create<DownloadsState>((set) => ({
@@ -70,4 +108,30 @@ export const useDownloadsStore = create<DownloadsState>((set) => ({
   setCategoryFilter: (categoryFilter) => set({ categoryFilter }),
   setSearch: (search) => set({ search }),
   select: (selectedId) => set({ selectedId }),
+
+  selectNext: () =>
+    set((state) => {
+      const visible = visibleDownloads(state);
+      if (visible.length === 0) {
+        return { selectedId: null };
+      }
+      const index = state.selectedId
+        ? visible.findIndex((download) => download.id === state.selectedId)
+        : -1;
+      const next = visible[Math.min(index + 1, visible.length - 1)];
+      return { selectedId: next?.id ?? null };
+    }),
+
+  selectPrevious: () =>
+    set((state) => {
+      const visible = visibleDownloads(state);
+      if (visible.length === 0) {
+        return { selectedId: null };
+      }
+      const index = state.selectedId
+        ? visible.findIndex((download) => download.id === state.selectedId)
+        : visible.length;
+      const previous = visible[Math.max(0, index - 1)];
+      return { selectedId: previous?.id ?? null };
+    }),
 }));

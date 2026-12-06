@@ -345,3 +345,234 @@ input {
   background: var(--color-surface);
   margin-left: auto;
 }
+
+/* Queue */
+.download-list {
+  height: 100%;
+  overflow-y: auto;
+}
+
+.download-list__inner {
+  position: relative;
+  width: 100%;
+}
+
+.download-list__slot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  padding-bottom: var(--space-sm);
+}
+
+.download-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-lg);
+  height: 64px;
+  padding: var(--space-md) var(--space-lg);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.download-row:hover {
+  background: var(--color-surface-raised);
+}
+
+.download-row--selected {
+  border-color: var(--color-primary);
+  background: var(--color-surface-raised);
+}
+
+.download-row__main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: var(--space-xs);
+}
+
+.download-row__title {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: var(--space-sm);
+}
+
+.download-row__filename {
+  overflow: hidden;
+  color: var(--color-ink);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.1px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.download-row__meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  color: var(--color-ink-muted);
+  font-size: 11px;
+}
+
+.download-row__stats {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  min-width: 92px;
+  gap: 2px;
+  color: var(--color-ink-soft);
+  font-size: 12px;
+}
+
+.download-row__speed {
+  color: var(--color-signal);
+}
+
+.download-row__connections {
+  color: var(--color-ink-muted);
+  font-size: 11px;
+}
+
+.download-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.badge {
+  padding: var(--space-xxs) var(--space-xs);
+  border-radius: var(--radius-xs);
+  background: var(--color-surface-raised);
+  color: var(--color-ink-soft);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+}
+
+.state-label {
+  color: var(--color-ink-muted);
+  font-size: 11px;
+}
+
+.state-label--downloading,
+.state-label--probing,
+.state-label--verifying {
+  color: var(--color-primary);
+}
+
+.state-label--awaitingUrl,
+.state-label--retrying,
+.state-label--paused {
+  color: var(--color-warning);
+}
+
+.state-label--failed {
+  color: var(--color-error);
+}
+
+.state-label--completed {
+  color: var(--color-success);
+}
+
+.progress-track {
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--radius-full);
+  background: var(--color-canvas);
+}
+
+.progress-fill {
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: linear-gradient(90deg, var(--color-primary), var(--color-signal));
+  transition: width 120ms linear;
+}
+
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  gap: var(--space-md);
+  color: var(--color-ink-soft);
+  text-align: center;
+}
+
+.empty-state__title {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--font-title-size);
+  font-weight: 600;
+}
+
+.empty-state__text {
+  margin: 0;
+  max-width: 320px;
+}
+
+/* Modals and forms */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.modal-card {
+  display: flex;
+  flex-direction: column;
+  width: min(480px, 90vw);
+  gap: var(--space-md);
+  padding: var(--space-xl);
+  border: 1px solid var(--color-hairline-strong);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+
+.modal-card__title {
+  margin: 0;
+  font-size: var(--font-title-size);
+  font-weight: 600;
+  letter-spacing: -0.3px;
+}
+
+.modal-card__hint {
+  margin: 0;
+  color: var(--color-ink-soft);
+  font-size: 12px;
+}
+
+.modal-card__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-sm);
+  margin-top: var(--space-sm);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.field__label {
+  color: var(--color-ink-soft);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+}
+
+.field__error {
+  margin: 0;
+  color: var(--color-error);
+  font-size: 12px;
+}
