@@ -31,6 +31,7 @@ pub struct Log {
     entries: Arc<Mutex<Vec<LoggedRequest>>>,
     changed: Arc<AtomicBool>,
     flaky: Arc<AtomicUsize>,
+    token_hits: Arc<AtomicUsize>,
 }
 
 impl Log {
@@ -69,6 +70,7 @@ impl TestServer {
             .route("/slow-range", any(slow_range))
             .route("/changed", any(changed))
             .route("/flaky", any(flaky))
+            .route("/token", any(token))
             .with_state(log.clone());
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -375,6 +377,81 @@ async fn changed(State(log): State<Log>, method: Method, headers: HeaderMap) -> 
         );
     }
     builder.body(Body::from_stream(stream)).unwrap()
+}
+
+#[derive(Deserialize)]
+struct TokenParams {
+    token: Option<String>,
+}
+
+async fn token(
+    State(log): State<Log>,
+    method: Method,
+    headers: HeaderMap,
+    Query(params): Query<TokenParams>,
+) -> Response<Body> {
+    let token = params.token.as_deref().unwrap_or("");
+    log.entries.lock().unwrap().push(LoggedRequest {
+        method: method.to_string(),
+        path: format!("/token?token={token}"),
+        range: parse_range(&headers, FILE.len() as u64),
+    });
+
+    let total = FILE.len() as u64;
+    let range = parse_range(&headers, total);
+    if method == Method::HEAD {
+        return head_headers(total, true, None);
+    }
+
+    if token != "novo" {
+        let hits = log.token_hits.fetch_add(1, Ordering::SeqCst);
+        if hits > 0 {
+            return Response::builder()
+                .status(StatusCode::FORBIDDEN)
+                .body(Body::empty())
+                .unwrap();
+        }
+        // primeira requisição: entrega só 256 KiB e encerra normalmente
+        let (start, end) = range.unwrap_or((0, total - 1));
+        let start = start.min(total - 1);
+        let end = end.min(total - 1).min(start + 256 * 1024 - 1);
+        let payload = FILE[start as usize..=end as usize].to_vec();
+        let mut builder = Response::builder()
+            .status(if range.is_some() {
+                StatusCode::PARTIAL_CONTENT
+            } else {
+                StatusCode::OK
+            })
+            .header(header::CONTENT_LENGTH, payload.len().to_string())
+            .header(header::ACCEPT_RANGES, "bytes");
+        if range.is_some() {
+            builder = builder.header(
+                header::CONTENT_RANGE,
+                format!("bytes {start}-{end}/{total}"),
+            );
+        }
+        return builder.body(Body::from(payload)).unwrap();
+    }
+
+    let (start, end) = range.unwrap_or((0, total - 1));
+    let start = start.min(total - 1);
+    let end = end.min(total - 1);
+    let payload = FILE[start as usize..=end as usize].to_vec();
+    let mut builder = Response::builder()
+        .status(if range.is_some() {
+            StatusCode::PARTIAL_CONTENT
+        } else {
+            StatusCode::OK
+        })
+        .header(header::CONTENT_LENGTH, payload.len().to_string())
+        .header(header::ACCEPT_RANGES, "bytes");
+    if range.is_some() {
+        builder = builder.header(
+            header::CONTENT_RANGE,
+            format!("bytes {start}-{end}/{total}"),
+        );
+    }
+    builder.body(Body::from(payload)).unwrap()
 }
 
 async fn flaky(State(log): State<Log>, method: Method, headers: HeaderMap) -> Response<Body> {

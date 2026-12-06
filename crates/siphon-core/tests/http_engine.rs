@@ -164,6 +164,65 @@ async fn retries_transient_connection_drops() {
 }
 
 #[tokio::test]
+async fn updates_expired_url_without_restarting() {
+    let server = TestServer::spawn().await;
+    let dir = tempfile::tempdir().unwrap();
+    let engine = HttpDownloadEngine::with_config(1, 1024 * 1024);
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let listener = {
+        let events = events.clone();
+        Arc::new(move |event| events.lock().unwrap().push(event))
+    };
+
+    let handle = engine
+        .start(
+            DownloadTask {
+                spec: spec(&server, "/token?token=velho", dir.path()),
+                resume: None,
+            },
+            listener,
+        )
+        .await
+        .unwrap();
+
+    let events_probe = events.clone();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let awaiting = events_probe
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|event| matches!(event, EngineEvent::State(DownloadState::AwaitingUrl)));
+            if awaiting {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("never reached awaiting url");
+
+    handle.update_url(server.url("/token?token=novo"));
+    let outcome = handle.wait().await.unwrap();
+
+    assert_eq!(outcome.state, DownloadState::Completed);
+    assert_eq!(
+        std::fs::read(dir.path().join("file.bin"))
+            .unwrap()
+            .as_slice(),
+        FILE.as_slice()
+    );
+    let requests = server.requests();
+    assert!(
+        requests
+            .iter()
+            .any(|request| request.path.contains("token=novo")
+                && request.range.is_some_and(|(start, _)| start > 0)),
+        "nenhuma continuação a partir de offset > 0 na URL nova: {requests:?}"
+    );
+}
+
+#[tokio::test]
 async fn downloads_a_file_without_range_support() {
     let server = TestServer::spawn().await;
     let dir = tempfile::tempdir().unwrap();

@@ -182,9 +182,10 @@ async fn run_single_stream(
     let mut downloaded = start_offset;
     let mut retries = 0u32;
     let mut backoff = Backoff::new(BACKOFF_BASE, BACKOFF_CAP);
+    let mut current_url = probed.final_url.clone();
 
     'request: loop {
-        let mut request = client.get(probed.final_url.clone());
+        let mut request = client.get(current_url.clone());
         if downloaded > 0 {
             request = request.header(RANGE, format!("bytes={downloaded}-"));
         }
@@ -200,6 +201,20 @@ async fn run_single_stream(
         };
 
         let status = response.status();
+        if matches!(status.as_u16(), 401 | 403 | 410) {
+            listener(EngineEvent::State(DownloadState::AwaitingUrl));
+            match await_new_url(&client, &mut control, total, &listener).await? {
+                Some(url) => {
+                    current_url = url;
+                    continue 'request;
+                }
+                None => {
+                    return Ok(stop_single(
+                        downloaded, total, &probed, retries, &control, &listener,
+                    ));
+                }
+            }
+        }
         if !status.is_success() {
             return Err(EngineError::new(
                 classify_status(status.as_u16()),
@@ -220,27 +235,7 @@ async fn run_single_stream(
                     if changed.is_ok() {
                         let action = control.borrow_and_update().clone();
                         if matches!(action, Some(DownloadControl::Pause | DownloadControl::Cancel)) {
-                            listener(EngineEvent::Progress { downloaded_bytes: downloaded, active_connections: 0 });
-                            let state = if matches!(action, Some(DownloadControl::Pause)) { DownloadState::Paused } else { DownloadState::Cancelled };
-                            let resume = if matches!(action, Some(DownloadControl::Pause)) {
-                                let chunk = Chunk { index: 0, start: 0, end: downloaded, downloaded };
-                                listener(EngineEvent::Chunks(vec![chunk.clone()]));
-                                Some(ResumeState {
-                                    total_bytes: total.unwrap_or(downloaded),
-                                    etag: probed.etag.clone(),
-                                    last_modified: probed.last_modified.clone(),
-                                    chunks: vec![chunk],
-                                })
-                            } else {
-                                None
-                            };
-                            listener(EngineEvent::State(state));
-                            return Ok(DownloadOutcome {
-                                downloaded_bytes: downloaded,
-                                state,
-                                resume,
-                                stats: EngineStats { steals: 0, retries },
-                            });
+                            return Ok(stop_single(downloaded, total, &probed, retries, &control, &listener));
                         }
                     }
                 }
@@ -283,6 +278,81 @@ async fn run_single_stream(
         resume: None,
         stats: EngineStats { steals: 0, retries },
     })
+}
+
+fn stop_single(
+    downloaded: u64,
+    total: Option<u64>,
+    probed: &Probe,
+    retries: u32,
+    control: &watch::Receiver<Option<DownloadControl>>,
+    listener: &ProgressListener,
+) -> DownloadOutcome {
+    let cancelled = matches!(*control.borrow(), Some(DownloadControl::Cancel));
+    let state = if cancelled {
+        DownloadState::Cancelled
+    } else {
+        DownloadState::Paused
+    };
+    listener(EngineEvent::Progress {
+        downloaded_bytes: downloaded,
+        active_connections: 0,
+    });
+    let resume = if cancelled {
+        None
+    } else {
+        let chunk = Chunk {
+            index: 0,
+            start: 0,
+            end: downloaded,
+            downloaded,
+        };
+        listener(EngineEvent::Chunks(vec![chunk.clone()]));
+        Some(ResumeState {
+            total_bytes: total.unwrap_or(downloaded),
+            etag: probed.etag.clone(),
+            last_modified: probed.last_modified.clone(),
+            chunks: vec![chunk],
+        })
+    };
+    listener(EngineEvent::State(state));
+    DownloadOutcome {
+        downloaded_bytes: downloaded,
+        state,
+        resume,
+        stats: EngineStats { steals: 0, retries },
+    }
+}
+
+async fn await_new_url(
+    client: &reqwest::Client,
+    control: &mut watch::Receiver<Option<DownloadControl>>,
+    total: Option<u64>,
+    listener: &ProgressListener,
+) -> Result<Option<Url>, EngineError> {
+    loop {
+        if control.changed().await.is_err() {
+            return Ok(None);
+        }
+        let action = control.borrow_and_update().clone();
+        match action {
+            Some(DownloadControl::UpdateUrl(url)) => {
+                if let Some(total) = total {
+                    let probed = probe(client, &url).await?;
+                    if probed.total_bytes != Some(total) {
+                        return Err(EngineError::new(
+                            ErrorKind::ResourceChanged,
+                            "resource size changed",
+                        ));
+                    }
+                }
+                listener(EngineEvent::State(DownloadState::Downloading));
+                return Ok(Some(url));
+            }
+            Some(DownloadControl::Pause | DownloadControl::Cancel) => return Ok(None),
+            _ => {}
+        }
+    }
 }
 
 struct MultiShared {
