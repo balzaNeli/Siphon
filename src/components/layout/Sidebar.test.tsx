@@ -17,3 +17,22 @@ it("shows counts next to the status filters", () => {
   expect(screen.getByTestId("count-active")).toHaveTextContent("1");
   expect(screen.getByTestId("count-completed")).toHaveTextContent("1");
 });
+
+it("lists torrents and streams as categories", () => {
+  useDownloadsStore.setState({
+    items: {
+      a: downloadFixture({
+        id: "a",
+        category: "torrents",
+        protocol: "torrent",
+      }),
+      b: downloadFixture({ id: "b", category: "streams", protocol: "media" }),
+      c: downloadFixture({ id: "c", category: "streams", protocol: "media" }),
+    },
+    order: ["a", "b", "c"],
+    categoryFilter: null,
+  });
+  render(<Sidebar />);
+  expect(screen.getByRole("button", { name: /Torrents\s*1/ })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Streams\s*2/ })).toBeInTheDocument();
+});

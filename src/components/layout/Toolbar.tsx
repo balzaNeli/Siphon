@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { reportError, runAction } from "../../lib/actions";
 import { ipc } from "../../lib/ipc";
+import { INVALID_SOURCE, isValidSource } from "../../lib/sources";
 import { useDownloadsStore } from "../../stores/downloads";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
@@ -21,8 +22,8 @@ export function Toolbar({ onAddUrl, onOpenSettings }: ToolbarProps) {
     if (!url) {
       return;
     }
-    if (!/^https?:\/\/\S+$/i.test(url)) {
-      reportError("URL inválida", "Use uma URL http ou https");
+    if (!isValidSource(url)) {
+      reportError("URL inválida", INVALID_SOURCE);
       return;
     }
     if (await runAction("Falha ao adicionar", () => useDownloadsStore.getState().addDownload(url))) {

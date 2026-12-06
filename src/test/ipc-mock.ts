@@ -29,6 +29,7 @@ export function downloadFixture(
     hashAlgo: "sha256",
     errorKind: null,
     errorMessage: null,
+    protocol: "http",
     createdAt: 1,
     ...overrides,
   };
@@ -43,6 +44,8 @@ export function settingsFixture(overrides: Partial<Settings> = {}): Settings {
     clipboardMonitoring: true,
     verifyHashByDefault: false,
     openFolderOnComplete: true,
+    ytDlpPath: null,
+    ffmpegPath: null,
     ...overrides,
   };
 }
@@ -95,5 +98,9 @@ export function mockIpc() {
     onStateChange: vi.spyOn(ipc, "onStateChange").mockResolvedValue(() => {}),
     onClipboardUrl: vi.spyOn(ipc, "onClipboardUrl").mockResolvedValue(() => {}),
     onResync: vi.spyOn(ipc, "onResync").mockResolvedValue(() => {}),
+    toolsStatus: vi.spyOn(ipc, "toolsStatus").mockResolvedValue({
+      ytDlp: { path: "/usr/bin/yt-dlp", version: "2026.12.06" },
+      ffmpeg: null,
+    }),
   };
 }

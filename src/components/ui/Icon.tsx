@@ -8,6 +8,9 @@ const PATHS = {
   media: "M5 3l8 5-8 5z",
   software: "M8 1 2 4v8l6 3 6-3V4zM4 5.3l3 1.5v3.9l-3-1.5zm5 0 3-1.5v3.9l-3 1.5z",
   documents: "M3 1h7l3 3v11H3z",
+  torrents:
+    "M8 1a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM3 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm10 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7.3 5.5h1.4v2.1l3 2.2-.8 1.1L8 8.9l-2.9 2-.8-1.1 3-2.2z",
+  streams: "M1 3h14v10H1zm2 2v6h10V5zm3 1 4 2-4 2z",
   other:
     "M3 7a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm5 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm5 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z",
   settings: "M2 4h6v2H2zm8-1h4v4h-4zM2 10h4v2H2zm6-1h6v4H8z",
