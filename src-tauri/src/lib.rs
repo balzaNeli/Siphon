@@ -1,7 +1,9 @@
+mod clipboard;
 mod commands;
 mod dto;
 mod events;
 mod state;
+mod tray;
 
 use std::sync::Arc;
 
@@ -39,6 +41,11 @@ pub fn run() {
             events::forward_queue_events(app.handle(), queue.subscribe_events());
             events::forward_telemetry(app.handle(), queue.subscribe_telemetry());
             app.manage(AppState { queue, db });
+            tray::build_tray(app)?;
+            clipboard::spawn_clipboard_watcher(app.handle().clone());
+            if let Some(window) = app.get_webview_window("main") {
+                tray::hide_on_close(&window);
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

@@ -1,0 +1,85 @@
+use std::time::Duration;
+
+use tauri::{AppHandle, Emitter};
+use url::Url;
+
+const POLL_INTERVAL: Duration = Duration::from_millis(500);
+
+/// Extracts the first http(s) URL from free text, stripping trailing punctuation.
+pub fn extract_first_http_url(text: &str) -> Option<Url> {
+    text.split_whitespace().find_map(|token| {
+        let trimmed = token.trim_matches(|c: char| {
+            matches!(
+                c,
+                '.' | ',' | ';' | ':' | '!' | '?' | ')' | ']' | '}' | '"' | '\'' | '>'
+            )
+        });
+        if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
+            return None;
+        }
+        let url = Url::parse(trimmed).ok()?;
+        matches!(url.scheme(), "http" | "https").then_some(url)
+    })
+}
+
+#[derive(Default)]
+pub struct ClipboardWatcher {
+    last_seen: Option<String>,
+}
+
+impl ClipboardWatcher {
+    pub fn poll(&mut self, text: &str) -> Option<Url> {
+        if self.last_seen.as_deref() == Some(text) {
+            return None;
+        }
+        self.last_seen = Some(text.to_string());
+        extract_first_http_url(text)
+    }
+}
+
+pub fn spawn_clipboard_watcher(app: AppHandle) {
+    std::thread::spawn(move || {
+        let Ok(mut clipboard) = arboard::Clipboard::new() else {
+            return;
+        };
+        let mut watcher = ClipboardWatcher::default();
+        loop {
+            std::thread::sleep(POLL_INTERVAL);
+            if let Ok(text) = clipboard.get_text() {
+                if let Some(url) = watcher.poll(&text) {
+                    let _ = app.emit("clipboard:url", url.to_string());
+                }
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extracts_first_url_stripping_trailing_punctuation() {
+        assert_eq!(
+            extract_first_http_url("Veja https://example.com/file.zip.")
+                .unwrap()
+                .as_str(),
+            "https://example.com/file.zip"
+        );
+        assert_eq!(
+            extract_first_http_url("https://a.com/x https://b.com/y")
+                .unwrap()
+                .as_str(),
+            "https://a.com/x"
+        );
+        assert!(extract_first_http_url("sem link aqui").is_none());
+    }
+
+    #[test]
+    fn deduplicates_same_url() {
+        let mut watcher = ClipboardWatcher::default();
+        assert!(watcher.poll("https://example.com/a.zip").is_some());
+        assert!(watcher.poll("https://example.com/a.zip").is_none());
+        assert!(watcher.poll("https://example.com/b.zip").is_some());
+    }
+}
