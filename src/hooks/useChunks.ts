@@ -30,7 +30,10 @@ export function useChunks(id: string | null, state: DownloadState): void {
             setChunks(id, chunks);
           }
         })
-        .catch(() => {});
+        .catch((error: unknown) => {
+          // Polling retries on the next tick; log instead of dropping the error.
+          console.warn(`failed to load chunks for ${id}`, error);
+        });
     };
     load();
     const timer = ACTIVE_STATES.has(state) ? setInterval(load, REFRESH_MS) : undefined;

@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { useChunks } from "../../hooks/useChunks";
 import { formatBytes, formatEta, formatSpeed } from "../../lib/format";
+import { runAction } from "../../lib/actions";
 import { ipc } from "../../lib/ipc";
 import { useDownloadsStore } from "../../stores/downloads";
 import type { ChunkView } from "../../types";
@@ -27,6 +28,8 @@ export function InspectorDrawer() {
   if (!selectedId || !download) {
     return null;
   }
+  const isCompleted = download.state === "completed";
+  const canUpdateUrl = !isCompleted && download.state !== "cancelled";
 
   return (
     <aside
@@ -83,11 +86,19 @@ export function InspectorDrawer() {
         </div>
       </dl>
 
-      <div className="inspector__actions">
-        <Button variant="secondary" onClick={() => setUpdateUrlOpen(true)}>
-          Atualizar URL
-        </Button>
-      </div>
+      {download.errorMessage && (
+        <p className="inspector__error" role="status">
+          {download.errorMessage}
+        </p>
+      )}
+
+      {canUpdateUrl && (
+        <div className="inspector__actions">
+          <Button variant="secondary" onClick={() => setUpdateUrlOpen(true)}>
+            Atualizar URL
+          </Button>
+        </div>
+      )}
 
       <section className="inspector__section">
         <h3 className="inspector__section-title">Chunks</h3>
@@ -112,14 +123,30 @@ export function InspectorDrawer() {
         </ul>
       </section>
 
-      <div className="inspector__actions">
-        <Button variant="secondary" onClick={() => void ipc.openFile(download.id)}>
-          Abrir arquivo
-        </Button>
-        <Button variant="secondary" onClick={() => void ipc.reveal(download.id)}>
-          Abrir pasta
-        </Button>
-      </div>
+      {isCompleted && (
+        <div className="inspector__actions">
+          <Button
+            variant="secondary"
+            onClick={() =>
+              void runAction("Não foi possível abrir o arquivo", () =>
+                ipc.openFile(download.id),
+              )
+            }
+          >
+            Abrir arquivo
+          </Button>
+          <Button
+            variant="secondary"
+            onClick={() =>
+              void runAction("Não foi possível abrir a pasta", () =>
+                ipc.reveal(download.id),
+              )
+            }
+          >
+            Abrir pasta
+          </Button>
+        </div>
+      )}
 
       {updateUrlOpen && (
         <UpdateUrlModal

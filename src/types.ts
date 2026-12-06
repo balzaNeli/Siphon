@@ -26,6 +26,8 @@ export interface DownloadView {
   dir: string;
   computedHash: string | null;
   hashAlgo: string | null;
+  errorKind: string | null;
+  errorMessage: string | null;
   createdAt: number;
 }
 

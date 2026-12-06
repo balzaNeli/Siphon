@@ -25,6 +25,7 @@ export interface DownloadsState {
   applyTelemetry: (batch: TelemetryBatch) => void;
   applyStateChange: (event: StateEvent) => void;
   replaceDownloads: (downloads: DownloadView[]) => void;
+  reload: () => Promise<void>;
   addDownload: (url: string, options?: AddOptions) => Promise<DownloadView>;
   removeDownload: (id: string) => void;
   setChunks: (id: string, chunks: ChunkView[]) => void;
@@ -36,11 +37,20 @@ export interface DownloadsState {
   selectPrevious: () => void;
 }
 
-const TERMINAL_STATES = new Set<DownloadState>([
-  "completed",
-  "failed",
-  "cancelled",
-]);
+const ERROR_STATES = new Set<DownloadState>(["failed", "awaitingUrl"]);
+
+/** Live numbers only make sense while bytes are flowing. */
+function liveNumbers(
+  state: DownloadState,
+  speedBps: number,
+  etaSeconds: number | null,
+  activeConnections: number,
+): Pick<DownloadView, "speedBps" | "etaSeconds" | "activeConnections"> {
+  if (state !== "downloading") {
+    return { speedBps: 0, etaSeconds: null, activeConnections: 0 };
+  }
+  return { speedBps, etaSeconds, activeConnections };
+}
 
 function matchesStatus(download: DownloadView, filter: StatusFilter): boolean {
   switch (filter) {
@@ -78,7 +88,7 @@ export function visibleDownloads(state: DownloadsState): DownloadView[] {
     .sort((a, b) => b.createdAt - a.createdAt);
 }
 
-export const useDownloadsStore = create<DownloadsState>((set) => ({
+export const useDownloadsStore = create<DownloadsState>((set, get) => ({
   items: {},
   chunksById: {},
   order: [],
@@ -96,19 +106,18 @@ export const useDownloadsStore = create<DownloadsState>((set) => ({
         if (!existing) {
           continue;
         }
-        const state =
-          TERMINAL_STATES.has(existing.state) &&
-          !TERMINAL_STATES.has(telemetry.state)
-            ? existing.state
-            : telemetry.state;
+        // State is owned by `download:state` events; telemetry samples can
+        // arrive out of order relative to them, so they only carry numbers.
         items[telemetry.id] = {
           ...existing,
-          state,
           downloadedBytes: telemetry.downloadedBytes,
           totalBytes: telemetry.totalBytes ?? existing.totalBytes,
-          speedBps: telemetry.speedBps,
-          etaSeconds: telemetry.etaSeconds,
-          activeConnections: telemetry.activeConnections,
+          ...liveNumbers(
+            existing.state,
+            telemetry.speedBps,
+            telemetry.etaSeconds,
+            telemetry.activeConnections,
+          ),
         };
       }
       return { items, totals: batch.totals };
@@ -120,8 +129,24 @@ export const useDownloadsStore = create<DownloadsState>((set) => ({
       if (!existing) {
         return state;
       }
+      const errorMessage = ERROR_STATES.has(event.state)
+        ? (event.error ?? existing.errorMessage)
+        : null;
       return {
-        items: { ...state.items, [event.id]: { ...existing, state: event.state } },
+        items: {
+          ...state.items,
+          [event.id]: {
+            ...existing,
+            state: event.state,
+            errorMessage,
+            ...liveNumbers(
+              event.state,
+              existing.speedBps,
+              existing.etaSeconds,
+              existing.activeConnections,
+            ),
+          },
+        },
       };
     }),
 
@@ -130,6 +155,11 @@ export const useDownloadsStore = create<DownloadsState>((set) => ({
       items: Object.fromEntries(downloads.map((download) => [download.id, download])),
       order: downloads.map((download) => download.id),
     })),
+
+  reload: async () => {
+    const downloads = await ipc.listDownloads();
+    get().replaceDownloads(downloads);
+  },
 
   addDownload: async (url, options) => {
     const view = options

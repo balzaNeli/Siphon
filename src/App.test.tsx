@@ -3,12 +3,14 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, vi } from "vitest";
 
 import { App } from "./App";
-import { mockIpc } from "./test/ipc-mock";
+import { useDownloadsStore } from "./stores/downloads";
+import { downloadFixture, mockIpc } from "./test/ipc-mock";
 
 let mocks: ReturnType<typeof mockIpc>;
 
 beforeEach(() => {
   mocks = mockIpc();
+  useDownloadsStore.setState({ items: {}, order: [], chunksById: {}, selectedId: null });
 });
 
 afterEach(() => {
@@ -52,4 +54,35 @@ it("offers to add a clipboard url", async () => {
 
   await userEvent.click(screen.getByRole("button", { name: "Adicionar" }));
   expect(mocks.addDownload).toHaveBeenCalledWith("https://example.com/a.zip");
+  await waitFor(() =>
+    expect(useDownloadsStore.getState().items["d1"]).toBeDefined(),
+  );
+});
+
+it("reports a failed clipboard add instead of swallowing it", async () => {
+  mocks.addDownload.mockRejectedValue("probe failed with HTTP 404");
+  render(<App />);
+  await waitFor(() => expect(mocks.onClipboardUrl).toHaveBeenCalled());
+  const callback = mocks.onClipboardUrl.mock.calls[0]?.[0];
+  act(() => callback?.("https://example.com/missing.zip"));
+
+  await userEvent.click(screen.getByRole("button", { name: "Adicionar" }));
+  expect(await screen.findByText("probe failed with HTTP 404")).toBeInTheDocument();
+});
+
+it("reports failed actions with a toast", async () => {
+  mocks.listDownloads.mockResolvedValue([downloadFixture({ state: "downloading" })]);
+  mocks.pause.mockRejectedValue("download not found");
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Pausar" }));
+  expect(await screen.findByText("download not found")).toBeInTheDocument();
+});
+
+it("reloads the list when the backend asks for a resync", async () => {
+  render(<App />);
+  await waitFor(() => expect(mocks.onResync).toHaveBeenCalled());
+  mocks.listDownloads.mockClear();
+  const callback = mocks.onResync.mock.calls[0]?.[0];
+  act(() => callback?.());
+  await waitFor(() => expect(mocks.listDownloads).toHaveBeenCalled());
 });
