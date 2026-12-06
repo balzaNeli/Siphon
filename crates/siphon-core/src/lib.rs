@@ -3,5 +3,6 @@
 pub mod chunk;
 pub mod filename;
 pub mod retry;
+pub mod scheduler;
 pub mod state;
 pub mod types;
