@@ -346,6 +346,124 @@ input {
   margin-left: auto;
 }
 
+.toolbar__quick {
+  width: 300px;
+  height: 32px;
+  border-color: var(--color-hairline);
+  background: var(--color-surface);
+}
+
+.options-toggle {
+  align-self: flex-start;
+  padding: 0;
+}
+
+.options-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding: var(--space-md);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-sm);
+  background: var(--color-canvas-soft);
+}
+
+.field__row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-sm);
+}
+
+.field__row > .field {
+  flex: 1;
+}
+
+.field__row > .input {
+  flex: 1;
+}
+
+.checkbox {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  color: var(--color-ink-soft);
+  font-size: 12px;
+}
+
+.btn--destructive {
+  background: var(--color-error);
+}
+
+.btn--destructive:hover {
+  background: #dc2626;
+}
+
+/* Toasts */
+.toast-viewport {
+  position: fixed;
+  right: var(--space-lg);
+  bottom: calc(var(--status-bar-height) + var(--space-lg));
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  width: 360px;
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  padding: var(--space-md) var(--space-lg);
+  border: 1px solid var(--color-hairline-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-overlay);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+
+.toast__content {
+  flex: 1;
+  min-width: 0;
+}
+
+.toast__title {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.toast__message {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+  color: var(--color-ink-soft);
+  font-size: 12px;
+}
+
+.toast--error {
+  border-color: var(--color-error);
+}
+
+.toast--success {
+  border-color: var(--color-success);
+}
+
+.toast__close {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--color-ink-muted);
+}
+
+.toast__close:hover {
+  background: var(--color-surface);
+  color: var(--color-ink);
+}
+
 /* Queue */
 .download-list {
   height: 100%;

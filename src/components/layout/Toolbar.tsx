@@ -1,12 +1,58 @@
-import { useDownloadsStore } from "../../stores/downloads";
+import { useState } from "react";
 
-export function Toolbar() {
+import { ipc } from "../../lib/ipc";
+import { useDownloadsStore } from "../../stores/downloads";
+import { useToastsStore } from "../../stores/toasts";
+import { Button } from "../ui/Button";
+
+interface ToolbarProps {
+  onAddUrl: () => void;
+}
+
+export function Toolbar({ onAddUrl }: ToolbarProps) {
   const search = useDownloadsStore((state) => state.search);
   const setSearch = useDownloadsStore((state) => state.setSearch);
+  const [quickUrl, setQuickUrl] = useState("");
+
+  const addQuick = async () => {
+    if (!/^https?:\/\/\S+$/i.test(quickUrl)) {
+      return;
+    }
+    try {
+      await ipc.addDownload(quickUrl);
+      setQuickUrl("");
+    } catch (error) {
+      useToastsStore.getState().push({
+        kind: "error",
+        title: "Falha ao adicionar",
+        message: String(error),
+      });
+    }
+  };
 
   return (
     <div className="toolbar" data-testid="toolbar">
-      <span className="toolbar__spacer" />
+      <Button variant="primary" onClick={onAddUrl}>
+        Adicionar URL
+      </Button>
+      <Button variant="secondary" onClick={() => void ipc.pauseAll()}>
+        Pausar todos
+      </Button>
+      <Button variant="secondary" onClick={() => void ipc.resumeAll()}>
+        Retomar todos
+      </Button>
+      <input
+        className="input toolbar__quick"
+        aria-label="URL rápida"
+        placeholder="Cole uma URL e pressione Enter"
+        value={quickUrl}
+        onChange={(event) => setQuickUrl(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            void addQuick();
+          }
+        }}
+      />
       <input
         className="input toolbar__search"
         type="search"
