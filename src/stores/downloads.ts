@@ -2,6 +2,7 @@ import { create } from "zustand";
 
 import type {
   CategoryFilter,
+  ChunkView,
   DownloadView,
   StateEvent,
   StatusFilter,
@@ -11,6 +12,7 @@ import type {
 
 export interface DownloadsState {
   items: Record<string, DownloadView>;
+  chunksById: Record<string, ChunkView[]>;
   order: string[];
   totals: TelemetryTotals;
   statusFilter: StatusFilter;
@@ -19,6 +21,7 @@ export interface DownloadsState {
   selectedId: string | null;
   applyTelemetry: (batch: TelemetryBatch) => void;
   applyStateChange: (event: StateEvent) => void;
+  setChunks: (id: string, chunks: ChunkView[]) => void;
   setStatusFilter: (filter: StatusFilter) => void;
   setCategoryFilter: (filter: CategoryFilter) => void;
   setSearch: (search: string) => void;
@@ -65,6 +68,7 @@ export function visibleDownloads(state: DownloadsState): DownloadView[] {
 
 export const useDownloadsStore = create<DownloadsState>((set) => ({
   items: {},
+  chunksById: {},
   order: [],
   totals: { downBps: 0, upBps: 0, activeConnections: 0 },
   statusFilter: "all",
@@ -103,6 +107,9 @@ export const useDownloadsStore = create<DownloadsState>((set) => ({
         items: { ...state.items, [event.id]: { ...existing, state: event.state } },
       };
     }),
+
+  setChunks: (id, chunks) =>
+    set((state) => ({ chunksById: { ...state.chunksById, [id]: chunks } })),
 
   setStatusFilter: (statusFilter) => set({ statusFilter }),
   setCategoryFilter: (categoryFilter) => set({ categoryFilter }),

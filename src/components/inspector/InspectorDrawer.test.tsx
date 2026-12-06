@@ -1,0 +1,42 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import { afterEach, vi } from "vitest";
+
+import { useDownloadsStore } from "../../stores/downloads";
+import { chunkFixture, downloadFixture, mockIpc } from "../../test/ipc-mock";
+import { ChunkMap } from "../queue/ChunkMap";
+import { InspectorDrawer } from "./InspectorDrawer";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+it("draws proportional chunk segments with status classes", () => {
+  render(
+    <ChunkMap
+      chunks={[
+        chunkFixture({ index: 0, start: 0, end: 25, downloaded: 25, status: "done" }),
+        chunkFixture({ index: 1, start: 25, end: 100, downloaded: 10, status: "active" }),
+      ]}
+    />,
+  );
+  const segments = screen.getAllByTestId("chunk-segment");
+  expect(segments).toHaveLength(2);
+  expect(segments[0]).toHaveStyle({ width: "25%" });
+  expect(segments[0]).toHaveClass("segment-done");
+  expect(segments[1]).toHaveClass("segment-active");
+});
+
+it("loads chunks when a download is selected", async () => {
+  const mocks = mockIpc();
+  useDownloadsStore.setState({
+    items: { d1: downloadFixture() },
+    order: ["d1"],
+    selectedId: "d1",
+    chunksById: {},
+  });
+
+  render(<InspectorDrawer />);
+
+  expect(screen.getByText("file.zip")).toBeInTheDocument();
+  await waitFor(() => expect(mocks.chunks).toHaveBeenCalledWith("d1"));
+});
