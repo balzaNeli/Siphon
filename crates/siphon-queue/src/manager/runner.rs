@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use siphon_core::engine::{DownloadHandle, DownloadOutcome, ProgressListener};
+use siphon_core::protocol::Protocol;
 use siphon_core::retry::{Backoff, EngineError, ErrorKind};
 use siphon_core::state::DownloadState;
 use siphon_core::types::{Chunk, DownloadId, DownloadSpec, DownloadTask, ResumeState};
@@ -118,7 +119,11 @@ impl QueueManager {
         };
         let url = Url::parse(&record.url)
             .map_err(|error| QueueError::InvalidUrl(format!("{}: {error}", record.url)))?;
-        let resume = self.resume_state(&record)?;
+        // Torrent and media engines resume from their own working folder.
+        let resume = match record.protocol {
+            Protocol::Http => self.resume_state(&record)?,
+            Protocol::Torrent | Protocol::Media => None,
+        };
         if let Some(state) = &resume {
             if state.covered_bytes() >= state.total_bytes {
                 return self.finish_completed(id, state.total_bytes).await;
@@ -137,6 +142,7 @@ impl QueueManager {
                 destination_dir: record.dir.clone(),
                 filename: files::part_name(&record.filename),
                 connections,
+                protocol: record.protocol,
             },
             resume,
         };
@@ -195,7 +201,7 @@ impl QueueManager {
         let mut attempt = 0u32;
         loop {
             let result = tokio::select! {
-                result = self.engine.start(task.clone(), listener.clone()) => result,
+                result = self.engines.start(task.clone(), listener.clone()) => result,
                 _ = wake.notified() => match self.pending_request(id) {
                     Some(request) => return Ok(Started::Interrupted(request)),
                     None => continue,

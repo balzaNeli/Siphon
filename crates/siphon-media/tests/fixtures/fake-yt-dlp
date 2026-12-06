@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Stands in for yt-dlp in tests. Behaviour depends on the last path segment of the URL.
+# Every invocation's arguments are appended to $FAKE_YTDLP_LOG when it is set.
+set -u
+if [[ -n "${FAKE_YTDLP_LOG:-}" ]]; then printf '%s\n' "$*" >> "$FAKE_YTDLP_LOG"; fi
+
+if [[ "${1:-}" == "--version" ]]; then echo "2099.01.01-fake"; exit 0; fi
+
+folder="" probe=0 url=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -P) folder="$2"; shift 2 ;;
+    --dump-single-json) probe=1; shift ;;
+    --) url="$2"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+case_name="${url##*/}"
+
+fail() { echo "ERROR: $1" >&2; exit 1; }
+
+if [[ $probe -eq 1 ]]; then
+  case "$case_name" in
+    playlist) echo '{"_type":"playlist","title":"mix","entries":[]}' ;;
+    missing) fail "[generic] missing: Unable to download webpage: HTTP Error 404: Not Found" ;;
+    unsupported) fail "Unsupported URL: $url" ;;
+    *) echo '{"_type":"video","title":"Clip: one/two","ext":"mp4","requested_formats":[{"filesize":600},{"filesize":400}]}' ;;
+  esac
+  exit 0
+fi
+
+case "$case_name" in
+  flaky) echo "[download] starting"; fail "unable to download video data: Connection reset by peer" ;;
+  missing) fail "[generic] missing: Unable to download webpage: HTTP Error 404: Not Found" ;;
+esac
+
+delay=0
+[[ "$case_name" == "slow" ]] && delay=0.1
+
+# Resumes like yt-dlp: a stream already on disk is skipped.
+stream() { # name size
+  local name="$1" size="$2" done=0 part="$folder/$1.part"
+  if [[ -f "$folder/$name" ]]; then echo "[siphon] finished $size $size NA"; return; fi
+  [[ -f "$part" ]] && done=$(stat -c %s "$part")
+  while [[ $done -lt $size ]]; do
+    head -c 100 /dev/zero >> "$part"; done=$((done + 100))
+    echo "[siphon] downloading $done $size NA"
+    sleep "$delay"
+  done
+  mv "$part" "$folder/$name"
+  echo "[siphon] finished $size $size NA"
+}
+
+mkdir -p "$folder"
+stream "video.f1.mp4" 600
+stream "audio.f2.m4a" 400
+echo "[Merger] Merging formats into \"$folder/Clip one-two.mp4\""
+cat "$folder/video.f1.mp4" "$folder/audio.f2.m4a" > "$folder/Clip one-two.mp4"
+rm -f "$folder/video.f1.mp4" "$folder/audio.f2.m4a"
+exit 0

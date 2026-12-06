@@ -6,6 +6,13 @@ import { useSettingsStore } from "../../stores/settings";
 import type { Settings } from "../../types";
 import { Button } from "../ui/Button";
 import { Modal } from "../ui/Modal";
+import { MediaToolsSection } from "./MediaToolsSection";
+
+/** A blank path means "look the tool up on the system PATH". */
+function optionalPath(raw: string | null): string | null {
+  const trimmed = raw?.trim() ?? "";
+  return trimmed ? trimmed : null;
+}
 
 /** Parses a number input, clamping it to the backend's accepted range. */
 export function clampInput(raw: string, min: number, max: number, fallback: number): number {
@@ -78,6 +85,8 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
         clipboardMonitoring: draft.clipboardMonitoring,
         verifyHashByDefault: draft.verifyHashByDefault,
         openFolderOnComplete: draft.openFolderOnComplete,
+        ytDlpPath: optionalPath(draft.ytDlpPath),
+        ffmpegPath: optionalPath(draft.ffmpegPath),
       });
     } catch (failure) {
       setError(errorText(failure));
@@ -186,6 +195,12 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
         />
         Abrir pasta ao concluir
       </label>
+
+      <MediaToolsSection
+        ytDlpPath={draft.ytDlpPath ?? ""}
+        ffmpegPath={draft.ffmpegPath ?? ""}
+        onChange={patch}
+      />
 
       {error && (
         <p className="field__error" role="alert">

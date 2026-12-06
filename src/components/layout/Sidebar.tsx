@@ -19,6 +19,8 @@ const categories: Array<{
   { id: "media", label: "Mídia", icon: "media" },
   { id: "software", label: "Software", icon: "software" },
   { id: "documents", label: "Documentos", icon: "documents" },
+  { id: "torrents", label: "Torrents", icon: "torrents" },
+  { id: "streams", label: "Streams", icon: "streams" },
   { id: "other", label: "Outros", icon: "other" },
 ];
 

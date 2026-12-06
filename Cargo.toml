@@ -4,6 +4,8 @@ members = [
     "crates/siphon-core",
     "crates/siphon-store",
     "crates/siphon-queue",
+    "crates/siphon-torrent",
+    "crates/siphon-media",
     "src-tauri",
 ]
 
@@ -29,3 +31,5 @@ sha2 = "0.10"
 md-5 = "0.10"
 rusqlite = { version = "0.32", features = ["bundled"] }
 arboard = "3"
+librqbit = { version = "9.1", default-features = false, features = ["rust-tls"] }
+which = "7"

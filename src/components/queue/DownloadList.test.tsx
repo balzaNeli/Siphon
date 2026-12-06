@@ -46,8 +46,20 @@ it("renders only the virtualized window for 100 downloads", () => {
 it("renders the per-connection chunk map of a row", async () => {
   const mocks = mockIpc();
   mocks.chunks.mockResolvedValue([
-    chunkFixture({ index: 0, start: 0, end: 60, downloaded: 60, status: "done" }),
-    chunkFixture({ index: 1, start: 60, end: 100, downloaded: 10, status: "active" }),
+    chunkFixture({
+      index: 0,
+      start: 0,
+      end: 60,
+      downloaded: 60,
+      status: "done",
+    }),
+    chunkFixture({
+      index: 1,
+      start: 60,
+      end: 100,
+      downloaded: 10,
+      status: "active",
+    }),
   ]);
   seedDownloads(1);
   render(<DownloadList />);
@@ -82,4 +94,42 @@ it("pauses a running download from its row action", async () => {
   render(<DownloadList />);
   await userEvent.click(screen.getByRole("button", { name: "Pausar" }));
   expect(mocks.pause).toHaveBeenCalledWith("d0");
+});
+
+it("labels each row with its protocol and never polls chunks of torrents", async () => {
+  const mocks = mockIpc();
+  useDownloadsStore.setState({
+    items: {
+      t: downloadFixture({
+        id: "t",
+        filename: "pack",
+        protocol: "torrent",
+        createdAt: 3,
+      }),
+      m: downloadFixture({
+        id: "m",
+        filename: "Clip.mp4",
+        protocol: "media",
+        createdAt: 2,
+      }),
+      h: downloadFixture({
+        id: "h",
+        filename: "a.zip",
+        protocol: "http",
+        createdAt: 1,
+      }),
+    },
+    order: ["t", "m", "h"],
+    statusFilter: "all",
+    categoryFilter: null,
+    search: "",
+    selectedId: null,
+  });
+  render(<DownloadList />);
+  expect(screen.getByText("BT")).toBeInTheDocument();
+  expect(screen.getByText("MÍDIA")).toBeInTheDocument();
+  expect(screen.getByText("HTTP")).toBeInTheDocument();
+  await waitFor(() => expect(mocks.chunks).toHaveBeenCalledWith("h"));
+  expect(mocks.chunks).not.toHaveBeenCalledWith("t");
+  expect(mocks.chunks).not.toHaveBeenCalledWith("m");
 });

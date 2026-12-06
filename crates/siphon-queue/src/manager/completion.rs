@@ -1,6 +1,7 @@
 //! The end of a successful download: optional checksum, then the rename to the final name.
 
 use siphon_core::hash::{hash_file, HashAlgorithm};
+use siphon_core::protocol::Protocol;
 use siphon_core::retry::{EngineError, ErrorKind};
 use siphon_core::state::DownloadState;
 use siphon_core::types::DownloadId;
@@ -26,7 +27,9 @@ impl QueueManager {
             .get_settings()
             .map(|settings| settings.verify_hash_by_default)
             .unwrap_or(self.config.verify_hash_by_default);
-        if verify_by_default || record.expected_hash.is_some() {
+        // Torrents verify every piece themselves; media captures have no reference hash.
+        let verifiable = record.protocol == Protocol::Http;
+        if verifiable && (verify_by_default || record.expected_hash.is_some()) {
             self.set_state(id, DownloadState::Verifying, None)?;
             if !self.verify(&record).await? {
                 return Ok(());

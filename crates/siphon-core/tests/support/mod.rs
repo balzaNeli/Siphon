@@ -77,6 +77,7 @@ impl TestServer {
             .route("/bad-range", any(bad_range))
             .route("/flaky-no-range", any(flaky_no_range))
             .route("/head-no-accept", any(head_no_accept))
+            .route("/page", any(page))
             .with_state(log.clone());
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -605,5 +606,20 @@ async fn head_no_accept(
     match parse_range(&headers, total) {
         Some((start, end)) => with_range(start, end),
         None => full(false),
+    }
+}
+
+pub const PAGE: &str = "<!doctype html><title>video</title>";
+
+async fn page(State(log): State<Log>, method: Method, headers: HeaderMap) -> Response<Body> {
+    record(&log, &method, "/page", &headers);
+    let builder = Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+        .header(header::CONTENT_LENGTH, PAGE.len().to_string());
+    if method == Method::HEAD {
+        builder.body(Body::empty()).unwrap()
+    } else {
+        builder.body(Body::from(PAGE)).unwrap()
     }
 }

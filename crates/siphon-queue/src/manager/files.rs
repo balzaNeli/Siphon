@@ -1,9 +1,11 @@
 //! Where a download lives on disk: it is written to `<name>.part` and renamed when done,
-//! so an unfinished file never carries the final name.
+//! so an unfinished file never carries the final name. Torrents and media captures write
+//! a working folder `<name>.part/` instead; see [`finalize`].
 
 use std::path::{Path, PathBuf};
 
 use siphon_core::filename::unique_filename_with;
+use siphon_core::protocol::Protocol;
 use siphon_store::db::{Database, StoreError};
 use siphon_store::models::DownloadRecord;
 
@@ -56,36 +58,77 @@ pub(crate) fn adopt_legacy_partial(record: &DownloadRecord) -> std::io::Result<(
     Ok(())
 }
 
-/// Renames the finished `.part` to its final name, choosing another free name if the
-/// original was taken meanwhile. Returns the final name.
+/// Gives the finished download its final name, choosing another free name if the wanted
+/// one was taken meanwhile. A `.part` file is renamed. A working folder holding a single
+/// file gives up that file (a one-file torrent or a media capture ends as `movie.mkv`, not
+/// as a folder); any other working folder becomes the download's folder. Returns the name.
 pub(crate) fn finalize(db: &Database, record: &DownloadRecord) -> std::io::Result<String> {
     let part = part_path(&record.dir, &record.filename);
     if !part.exists() {
         // Nothing to rename: finished by an older version under its final name.
         return Ok(record.filename.clone());
     }
-    let name = unique_filename_with(&record.filename, |candidate| {
-        let reserved_by_other = candidate != record.filename
-            && db.filename_reserved(&record.dir, candidate).unwrap_or(true);
-        !record.dir.join(candidate).exists() && !reserved_by_other
-    });
+    if part.is_dir() {
+        if let Some(only) = single_file(&part)? {
+            let wanted = only
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| record.filename.clone());
+            let name = free_name(db, record, &wanted);
+            std::fs::rename(&only, record.dir.join(&name))?;
+            std::fs::remove_dir(&part)?;
+            return Ok(name);
+        }
+    }
+    let name = free_name(db, record, &record.filename);
     std::fs::rename(&part, record.dir.join(&name))?;
     Ok(name)
 }
 
-/// Deletes the partial file; a missing file is not an error.
+/// The only entry of `folder`, when it is a regular file.
+fn single_file(folder: &Path) -> std::io::Result<Option<PathBuf>> {
+    let mut entries = std::fs::read_dir(folder)?;
+    let (Some(first), None) = (entries.next().transpose()?, entries.next()) else {
+        return Ok(None);
+    };
+    Ok(first.file_type()?.is_file().then(|| first.path()))
+}
+
+fn free_name(db: &Database, record: &DownloadRecord, wanted: &str) -> String {
+    unique_filename_with(wanted, |candidate| {
+        let reserved_by_other = candidate != record.filename
+            && db.filename_reserved(&record.dir, candidate).unwrap_or(true);
+        !record.dir.join(candidate).exists() && !reserved_by_other
+    })
+}
+
+/// Deletes the partial file or working folder; a missing one is not an error.
 pub(crate) fn discard_partial(dir: &Path, filename: &str) -> std::io::Result<()> {
     remove_if_exists(&part_path(dir, filename))
 }
 
+/// Deletes a file or a whole folder; a missing one is not an error.
 pub(crate) fn remove_if_exists(path: &Path) -> std::io::Result<()> {
-    match std::fs::remove_file(path) {
+    let result = match std::fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_dir() => std::fs::remove_dir_all(path),
+        Ok(_) => std::fs::remove_file(path),
+        Err(error) => Err(error),
+    };
+    match result {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
         _ => Ok(()),
     }
 }
 
-pub(crate) fn categorize(filename: &str) -> &'static str {
+pub(crate) fn categorize(protocol: Protocol, filename: &str) -> &'static str {
+    match protocol {
+        Protocol::Torrent => "torrents",
+        Protocol::Media => "streams",
+        Protocol::Http => categorize_by_extension(filename),
+    }
+}
+
+fn categorize_by_extension(filename: &str) -> &'static str {
     let extension = Path::new(filename)
         .extension()
         .and_then(|extension| extension.to_str())

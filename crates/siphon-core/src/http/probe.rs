@@ -1,12 +1,14 @@
 use std::time::Duration;
 
 use reqwest::header::{
-    ACCEPT_RANGES, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE, ETAG, LAST_MODIFIED, RANGE,
+    ACCEPT_RANGES, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, ETAG,
+    LAST_MODIFIED, RANGE,
 };
 use reqwest::{Client, Response, StatusCode};
 use url::Url;
 
 use crate::filename::derive_filename;
+use crate::protocol::Protocol;
 use crate::retry::{classify_status, EngineError};
 use crate::types::Probe;
 
@@ -86,6 +88,8 @@ fn build_probe(response: &Response, total_bytes: Option<u64>, supports_ranges: b
         supports_ranges,
         etag: header_string(headers, ETAG),
         last_modified: header_string(headers, LAST_MODIFIED),
+        content_type: header_string(headers, CONTENT_TYPE),
+        protocol: Protocol::Http,
     }
 }
 

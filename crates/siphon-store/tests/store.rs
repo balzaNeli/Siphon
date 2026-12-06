@@ -1,8 +1,9 @@
 use std::path::PathBuf;
 
+use siphon_core::protocol::Protocol;
 use siphon_core::state::DownloadState;
 use siphon_store::db::Database;
-use siphon_store::models::{ChunkRecord, ChunkStatus, DownloadRecord, Settings};
+use siphon_store::models::{ChunkRecord, ChunkStatus, DownloadRecord, Settings, SettingsPatch};
 use uuid::Uuid;
 
 fn sample_download() -> DownloadRecord {
@@ -30,6 +31,7 @@ fn sample_download() -> DownloadRecord {
         started_at: None,
         completed_at: None,
         updated_at: 1,
+        protocol: Protocol::Http,
     }
 }
 
@@ -48,7 +50,7 @@ fn migrates_idempotently_and_sets_user_version() {
     let db = Database::open_in_memory().unwrap();
     db.migrate().unwrap();
     db.migrate().unwrap();
-    assert_eq!(db.schema_version().unwrap(), 1);
+    assert_eq!(db.schema_version().unwrap(), 2);
 }
 
 #[test]
@@ -166,4 +168,76 @@ fn reserves_names_of_unfinished_downloads() {
     db.update_download_state(record.id, DownloadState::Completed, None)
         .unwrap();
     assert!(!db.filename_reserved(&record.dir, "file.zip").unwrap());
+}
+
+#[test]
+fn v1_databases_keep_their_downloads_as_http() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("old.db");
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE downloads (
+                id TEXT PRIMARY KEY NOT NULL, url TEXT NOT NULL, final_url TEXT,
+                dir TEXT NOT NULL, filename TEXT NOT NULL, category TEXT NOT NULL,
+                size_bytes INTEGER, downloaded_bytes INTEGER NOT NULL DEFAULT 0, etag TEXT,
+                last_modified TEXT, supports_ranges INTEGER NOT NULL DEFAULT 0,
+                connections INTEGER NOT NULL DEFAULT 8, state TEXT NOT NULL, error_kind TEXT,
+                error_message TEXT, expected_hash TEXT, hash_algo TEXT, computed_hash TEXT,
+                hash_status TEXT NOT NULL DEFAULT 'none', created_at INTEGER NOT NULL,
+                started_at INTEGER, completed_at INTEGER, updated_at INTEGER NOT NULL);
+             CREATE TABLE chunks (download_id TEXT NOT NULL, idx INTEGER NOT NULL,
+                start INTEGER NOT NULL, end INTEGER NOT NULL,
+                downloaded INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL,
+                updated_at INTEGER NOT NULL, PRIMARY KEY (download_id, idx));
+             CREATE TABLE settings (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
+             INSERT INTO downloads (id, url, dir, filename, category, state, created_at, updated_at)
+             VALUES ('6b1f1d3e-0c39-4b5e-9a35-1f6f1c1f0001', 'https://e.com/a.zip', 'd', 'a.zip',
+                     'archives', 'paused', 1, 1);
+             PRAGMA user_version = 1;",
+        )
+        .unwrap();
+    }
+    let db = Database::open(&path).unwrap();
+    let records = db.list_downloads().unwrap();
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].protocol, Protocol::Http);
+    assert_eq!(db.schema_version().unwrap(), 2);
+}
+
+#[test]
+fn stores_the_protocol_of_each_download() {
+    let db = Database::open_in_memory().unwrap();
+    let record = DownloadRecord {
+        protocol: Protocol::Torrent,
+        url: "magnet:?xt=urn:btih:abc".into(),
+        ..sample_download()
+    };
+    db.insert_download(&record).unwrap();
+    assert_eq!(
+        db.get_download(record.id).unwrap().unwrap().protocol,
+        Protocol::Torrent
+    );
+}
+
+#[test]
+fn media_tool_paths_can_be_set_and_cleared() {
+    let db = Database::open_in_memory().unwrap();
+    let mut settings = db.get_settings().unwrap();
+    assert_eq!(settings.yt_dlp_path, None);
+
+    let patch: SettingsPatch =
+        serde_json::from_str(r#"{"ytDlpPath": "/opt/yt-dlp", "ffmpegPath": "  "}"#).unwrap();
+    settings.apply(&patch);
+    assert_eq!(settings.yt_dlp_path, Some(PathBuf::from("/opt/yt-dlp")));
+    assert_eq!(
+        settings.ffmpeg_path, None,
+        "blank paths mean: search the PATH"
+    );
+    db.save_settings(&settings).unwrap();
+    assert_eq!(db.get_settings().unwrap(), settings);
+
+    let clear: SettingsPatch = serde_json::from_str(r#"{"ytDlpPath": null}"#).unwrap();
+    settings.apply(&clear);
+    assert_eq!(settings.yt_dlp_path, None);
 }

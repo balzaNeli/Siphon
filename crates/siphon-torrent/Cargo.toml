@@ -1,0 +1,18 @@
+[package]
+name = "siphon-torrent"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+siphon-core = { path = "../siphon-core" }
+librqbit.workspace = true
+async-trait.workspace = true
+bytes.workspace = true
+reqwest.workspace = true
+tokio.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+uuid.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread"] }

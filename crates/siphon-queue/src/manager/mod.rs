@@ -1,5 +1,6 @@
 //! Queue orchestration: admission, the concurrency limit and each download's lifecycle.
 
+mod admission;
 mod commands;
 mod completion;
 mod files;
@@ -15,21 +16,19 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::Serialize;
-use siphon_core::engine::DownloadEngine;
 use siphon_core::hash::HashAlgorithm;
 use siphon_core::limiter::SpeedLimiter;
+use siphon_core::protocol::SourceKind;
 use siphon_core::retry::EngineError;
+use siphon_core::router::EngineRouter;
 use siphon_core::state::DownloadState;
 use siphon_core::types::DownloadId;
 use siphon_store::db::{Database, StoreError};
 use siphon_store::models::{ChunkRecord, DownloadRecord, Settings, SettingsPatch};
 use tokio::sync::{broadcast, Notify, Semaphore};
-use url::Url;
-use uuid::Uuid;
 
 use crate::telemetry::{TelemetryAggregator, TelemetryBatch};
 use slots::{ActiveSlot, RemovedFiles, Request};
-use util::{algo_str, normalize_expected_hash, now_ms};
 
 const TELEMETRY_TICK: Duration = Duration::from_millis(200);
 const SHUTDOWN_POLL: Duration = Duration::from_millis(50);
@@ -61,6 +60,7 @@ pub struct AddOptions {
     pub destination_dir: PathBuf,
     pub expected_hash: Option<String>,
     pub hash_algo: Option<HashAlgorithm>,
+    pub kind: SourceKind,
 }
 
 impl AddOptions {
@@ -69,6 +69,7 @@ impl AddOptions {
             destination_dir,
             expected_hash: None,
             hash_algo: None,
+            kind: SourceKind::Auto,
         }
     }
 }
@@ -104,7 +105,7 @@ pub enum QueueEvent {
 }
 
 pub struct QueueManager {
-    engine: Arc<dyn DownloadEngine>,
+    engines: EngineRouter,
     db: Arc<Database>,
     config: QueueConfig,
     limiter: Arc<SpeedLimiter>,
@@ -121,7 +122,7 @@ pub struct QueueManager {
 
 impl QueueManager {
     pub fn new(
-        engine: Arc<dyn DownloadEngine>,
+        engines: impl Into<EngineRouter>,
         db: Arc<Database>,
         config: QueueConfig,
         limiter: Arc<SpeedLimiter>,
@@ -130,7 +131,7 @@ impl QueueManager {
         let (events_tx, _) = broadcast::channel(256);
         let max_active = usize::from(config.max_active_downloads.max(1));
         Self {
-            engine,
+            engines: engines.into(),
             db,
             config,
             limiter,
@@ -172,59 +173,6 @@ impl QueueManager {
         }
         self.dispatch.notify_one();
         Ok(())
-    }
-
-    pub async fn add(&self, url: Url, options: AddOptions) -> Result<DownloadId, QueueError> {
-        if !matches!(url.scheme(), "http" | "https") {
-            return Err(QueueError::InvalidUrl(url.to_string()));
-        }
-        let (expected_hash, hash_algo) =
-            normalize_expected_hash(options.expected_hash, options.hash_algo)?;
-        let probed = self.engine.probe(&url).await?;
-        std::fs::create_dir_all(&options.destination_dir)?;
-        let raw_name = probed
-            .filename
-            .clone()
-            .unwrap_or_else(|| "download".to_string());
-        let connections = self
-            .db
-            .get_settings()
-            .map(|settings| settings.connections_per_download)
-            .unwrap_or(self.config.connections_per_download);
-
-        let id = Uuid::new_v4();
-        let now = now_ms();
-        let _naming = self.naming.lock().expect("naming poisoned");
-        let filename = files::reserve_name(&self.db, &options.destination_dir, &raw_name)?;
-        let record = DownloadRecord {
-            id,
-            url: url.to_string(),
-            final_url: Some(probed.final_url.to_string()),
-            dir: options.destination_dir,
-            category: files::categorize(&filename).to_string(),
-            filename,
-            size_bytes: probed.total_bytes,
-            downloaded_bytes: 0,
-            etag: probed.etag.clone(),
-            last_modified: probed.last_modified.clone(),
-            supports_ranges: probed.supports_ranges,
-            connections,
-            state: DownloadState::Queued,
-            error_kind: None,
-            error_message: None,
-            expected_hash,
-            hash_algo: hash_algo.map(algo_str).map(str::to_string),
-            computed_hash: None,
-            hash_status: "none".to_string(),
-            created_at: now,
-            started_at: None,
-            completed_at: None,
-            updated_at: now,
-        };
-        self.db.insert_download(&record)?;
-        drop(_naming);
-        self.dispatch.notify_one();
-        Ok(id)
     }
 
     pub fn list(&self) -> Result<Vec<DownloadRecord>, QueueError> {

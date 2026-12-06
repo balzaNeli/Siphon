@@ -451,6 +451,27 @@ input {
   background: var(--color-canvas-soft);
 }
 
+fieldset.options-panel {
+  margin: 0;
+  min-width: 0;
+}
+
+.tool-status {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--color-ink-soft);
+  font-size: 0.85em;
+}
+
+.protocol-badge--torrent {
+  color: var(--color-torrent);
+}
+
+.protocol-badge--media {
+  color: var(--color-stream);
+}
+
 .field__row {
   display: flex;
   align-items: flex-end;

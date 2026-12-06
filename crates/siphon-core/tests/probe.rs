@@ -1,6 +1,7 @@
 mod support;
 
 use siphon_core::http::probe::probe;
+use siphon_core::protocol::Protocol;
 use support::{TestServer, FILE};
 
 #[tokio::test]
@@ -58,4 +59,17 @@ async fn names_the_file_after_the_url_without_content_disposition() {
         .await
         .unwrap();
     assert_eq!(probe.filename.as_deref(), Some("file.bin"));
+}
+
+#[tokio::test]
+async fn reports_the_content_type_and_http_protocol() {
+    let server = TestServer::spawn().await;
+    let probe = probe(&reqwest::Client::new(), &server.url("/page"))
+        .await
+        .unwrap();
+    assert_eq!(probe.protocol, Protocol::Http);
+    assert_eq!(
+        probe.content_type.as_deref(),
+        Some("text/html; charset=utf-8")
+    );
 }

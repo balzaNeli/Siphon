@@ -8,8 +8,9 @@ use crate::state::AppState;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
 
-/// Extracts the first http(s) URL from free text, stripping trailing punctuation.
-pub fn extract_first_http_url(text: &str) -> Option<Url> {
+/// Extracts the first http(s) or magnet link from free text, stripping trailing
+/// punctuation.
+pub fn extract_first_download_url(text: &str) -> Option<Url> {
     text.split_whitespace().find_map(|token| {
         let trimmed = token.trim_matches(|c: char| {
             matches!(
@@ -17,11 +18,15 @@ pub fn extract_first_http_url(text: &str) -> Option<Url> {
                 '.' | ',' | ';' | ':' | '!' | '?' | ')' | ']' | '}' | '"' | '\'' | '>'
             )
         });
-        if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
+        let lower = trimmed.get(..8).unwrap_or(trimmed).to_ascii_lowercase();
+        if !(lower.starts_with("http://")
+            || lower.starts_with("https://")
+            || lower.starts_with("magnet:?"))
+        {
             return None;
         }
         let url = Url::parse(trimmed).ok()?;
-        matches!(url.scheme(), "http" | "https").then_some(url)
+        matches!(url.scheme(), "http" | "https" | "magnet").then_some(url)
     })
 }
 
@@ -36,7 +41,7 @@ impl ClipboardWatcher {
             return None;
         }
         self.last_seen = Some(text.to_string());
-        extract_first_http_url(text)
+        extract_first_download_url(text)
     }
 
     /// Notes the current text without reporting it, so turning monitoring back on does
@@ -81,18 +86,30 @@ mod tests {
     #[test]
     fn extracts_first_url_stripping_trailing_punctuation() {
         assert_eq!(
-            extract_first_http_url("Veja https://example.com/file.zip.")
+            extract_first_download_url("Veja https://example.com/file.zip.")
                 .unwrap()
                 .as_str(),
             "https://example.com/file.zip"
         );
         assert_eq!(
-            extract_first_http_url("https://a.com/x https://b.com/y")
+            extract_first_download_url("https://a.com/x https://b.com/y")
                 .unwrap()
                 .as_str(),
             "https://a.com/x"
         );
-        assert!(extract_first_http_url("sem link aqui").is_none());
+        assert!(extract_first_download_url("sem link aqui").is_none());
+    }
+
+    #[test]
+    fn recognizes_magnet_links() {
+        let magnet = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=pack";
+        assert_eq!(
+            extract_first_download_url(&format!("baixe: {magnet}."))
+                .unwrap()
+                .as_str(),
+            magnet
+        );
+        assert!(extract_first_download_url("magnet: sem link").is_none());
     }
 
     #[test]

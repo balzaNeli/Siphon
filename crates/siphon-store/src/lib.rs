@@ -2,6 +2,7 @@
 
 mod chunks;
 pub mod db;
+mod download_fields;
 mod downloads;
 mod migrations;
 pub mod models;

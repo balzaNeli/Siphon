@@ -15,6 +15,8 @@ pub enum ErrorKind {
     ResourceChanged,
     /// Local I/O failure that retrying the network will not fix.
     Storage,
+    /// No available engine can download this source, or a required tool is missing.
+    Unsupported,
     Cancelled,
 }
 

@@ -10,6 +10,11 @@ export type DownloadState =
   | "failed"
   | "cancelled";
 
+export type Protocol = "http" | "torrent" | "media";
+
+/** `auto` lets the backend decide; `media` captures a page's video with yt-dlp. */
+export type SourceKind = "auto" | "media";
+
 export interface DownloadView {
   id: string;
   filename: string;
@@ -28,6 +33,7 @@ export interface DownloadView {
   hashAlgo: string | null;
   errorKind: string | null;
   errorMessage: string | null;
+  protocol: Protocol;
   createdAt: number;
 }
 
@@ -68,6 +74,8 @@ export interface Settings {
   clipboardMonitoring: boolean;
   verifyHashByDefault: boolean;
   openFolderOnComplete: boolean;
+  ytDlpPath: string | null;
+  ffmpegPath: string | null;
 }
 
 export interface SettingsPatch {
@@ -78,12 +86,25 @@ export interface SettingsPatch {
   clipboardMonitoring?: boolean;
   verifyHashByDefault?: boolean;
   openFolderOnComplete?: boolean;
+  ytDlpPath?: string | null;
+  ffmpegPath?: string | null;
 }
 
 export interface AddOptions {
   destinationDir?: string;
   expectedHash?: string;
   hashAlgo?: "sha256" | "md5";
+  kind?: SourceKind;
+}
+
+export interface ToolInfo {
+  path: string;
+  version: string | null;
+}
+
+export interface ToolStatus {
+  ytDlp: ToolInfo | null;
+  ffmpeg: ToolInfo | null;
 }
 
 export interface StateEvent {
@@ -99,4 +120,6 @@ export type CategoryFilter =
   | "software"
   | "documents"
   | "other"
+  | "torrents"
+  | "streams"
   | null;

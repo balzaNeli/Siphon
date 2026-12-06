@@ -93,6 +93,8 @@ impl DownloadEngine for FakeEngine {
             supports_ranges: true,
             etag: Some("\"v1\"".into()),
             last_modified: None,
+            content_type: Some("application/zip".into()),
+            protocol: siphon_core::protocol::Protocol::Http,
         })
     }
 
@@ -167,6 +169,106 @@ impl DownloadEngine for FakeEngine {
             })
         });
 
+        Ok(DownloadHandle::new(control, join))
+    }
+}
+
+/// Fakes the torrent and media engines: writes one or more files into the working
+/// folder named by the task, reporting the size only once started.
+pub struct FolderEngine {
+    pub name: String,
+    pub files: Vec<(String, Vec<u8>)>,
+    pub starts: Arc<AtomicUsize>,
+}
+
+impl FolderEngine {
+    pub fn new(name: &str, files: &[(&str, &[u8])]) -> Self {
+        Self {
+            name: name.to_string(),
+            files: files
+                .iter()
+                .map(|(path, bytes)| (path.to_string(), bytes.to_vec()))
+                .collect(),
+            starts: Arc::new(AtomicUsize::new(0)),
+        }
+    }
+}
+
+#[async_trait]
+impl DownloadEngine for FolderEngine {
+    fn capabilities(&self) -> EngineCapabilities {
+        EngineCapabilities {
+            ranges: false,
+            resume: true,
+            hash: false,
+            p2p: true,
+        }
+    }
+
+    async fn probe(&self, url: &Url) -> Result<Probe, EngineError> {
+        Ok(Probe {
+            final_url: url.clone(),
+            filename: Some(self.name.clone()),
+            total_bytes: None,
+            supports_ranges: false,
+            etag: None,
+            last_modified: None,
+            content_type: None,
+            protocol: siphon_core::protocol::Protocol::Torrent,
+        })
+    }
+
+    async fn start(
+        &self,
+        task: DownloadTask,
+        listener: ProgressListener,
+    ) -> Result<DownloadHandle, EngineError> {
+        self.starts.fetch_add(1, Ordering::SeqCst);
+        let folder = task.spec.destination_dir.join(&task.spec.filename);
+        let files = self.files.clone();
+        let (control, mut receiver) = watch::channel(None);
+        let join = tokio::spawn(async move {
+            std::fs::create_dir_all(&folder).expect("working folder");
+            let total: u64 = files.iter().map(|(_, bytes)| bytes.len() as u64).sum();
+            listener(EngineEvent::Metadata {
+                total_bytes: Some(total),
+            });
+            listener(EngineEvent::State(DownloadState::Downloading));
+            let mut downloaded = 0u64;
+            for (path, bytes) in &files {
+                let target = folder.join(path);
+                if let Some(parent) = target.parent() {
+                    std::fs::create_dir_all(parent).expect("file folder");
+                }
+                tokio::select! {
+                    _ = tokio::time::sleep(Duration::from_millis(50)) => {}
+                    changed = receiver.changed() => {
+                        if changed.is_ok() {
+                            let state = match *receiver.borrow_and_update() {
+                                Some(DownloadControl::Cancel) => DownloadState::Cancelled,
+                                _ => DownloadState::Paused,
+                            };
+                            return Ok(DownloadOutcome { downloaded_bytes: downloaded, state, resume: None, stats: EngineStats::default() });
+                        }
+                    }
+                }
+                std::fs::write(&target, bytes).expect("fake file write");
+                downloaded += bytes.len() as u64;
+                listener(EngineEvent::Progress {
+                    downloaded_bytes: downloaded,
+                    active_connections: 2,
+                });
+                listener(EngineEvent::Uploaded {
+                    uploaded_bytes: downloaded / 2,
+                });
+            }
+            Ok(DownloadOutcome {
+                downloaded_bytes: total,
+                state: DownloadState::Completed,
+                resume: None,
+                stats: EngineStats::default(),
+            })
+        });
         Ok(DownloadHandle::new(control, join))
     }
 }

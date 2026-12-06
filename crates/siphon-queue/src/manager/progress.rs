@@ -1,7 +1,7 @@
 //! Engine progress: telemetry right away, chunks and states written in order by a
 //! separate task so SQLite never blocks the engine.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use siphon_core::engine::{EngineEvent, ProgressListener};
@@ -20,6 +20,7 @@ const PERSIST_FLUSH_TIMEOUT: Duration = Duration::from_secs(5);
 /// Progress the engine reports, written to the store off the engine's own task.
 pub(super) enum Persist {
     Chunks(Vec<Chunk>),
+    Size(u64),
     State(DownloadState),
 }
 
@@ -31,21 +32,41 @@ impl QueueManager {
         persist: mpsc::UnboundedSender<Persist>,
     ) -> ProgressListener {
         let manager = Arc::clone(self);
+        let total = Mutex::new(total);
         Arc::new(move |event| match event {
             EngineEvent::Progress {
                 downloaded_bytes,
                 active_connections,
-            } => manager
+            } => {
+                let total = *total.lock().expect("total poisoned");
+                manager
+                    .aggregator
+                    .lock()
+                    .expect("aggregator poisoned")
+                    .update_progress(
+                        id,
+                        downloaded_bytes,
+                        total,
+                        active_connections,
+                        Instant::now(),
+                    )
+            }
+            EngineEvent::Uploaded { uploaded_bytes } => manager
                 .aggregator
                 .lock()
                 .expect("aggregator poisoned")
-                .update_progress(
-                    id,
-                    downloaded_bytes,
-                    total,
-                    active_connections,
-                    Instant::now(),
-                ),
+                .update_upload(id, uploaded_bytes, Instant::now()),
+            EngineEvent::Metadata {
+                total_bytes: Some(bytes),
+            } => {
+                // Estimates only grow (a media capture learns its second stream later).
+                let mut known = total.lock().expect("total poisoned");
+                if known.is_none_or(|current| bytes > current) {
+                    *known = Some(bytes);
+                    let _ = persist.send(Persist::Size(bytes));
+                }
+            }
+            EngineEvent::Metadata { total_bytes: None } => {}
             EngineEvent::Chunks(chunks) => {
                 let _ = persist.send(Persist::Chunks(chunks));
             }
@@ -85,6 +106,7 @@ impl QueueManager {
                     .replace_chunks(id, &chunk_records(&chunks))
                     .and_then(|()| self.db.update_download_progress(id, downloaded, now_ms()))
             }
+            Persist::Size(bytes) => self.db.update_download_size(id, Some(bytes)),
             Persist::State(state) => {
                 self.db
                     .transition_download_state(id, state, None)
