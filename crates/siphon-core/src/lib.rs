@@ -3,6 +3,7 @@
 pub mod chunk;
 pub mod engine;
 pub mod filename;
+pub mod hash;
 pub mod http;
 pub mod limiter;
 pub mod retry;
