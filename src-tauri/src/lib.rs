@@ -39,7 +39,12 @@ pub fn run() {
                 verify_hash_by_default: settings.verify_hash_by_default,
             };
             let queue = Arc::new(QueueManager::new(engine, db.clone(), config, limiter));
-            queue.start();
+            // `QueueManager::start` spawns Tokio tasks, and the Tauri setup runs on
+            // the main thread with no reactor: hand it to the async runtime.
+            let queue_for_start = queue.clone();
+            tauri::async_runtime::spawn(async move {
+                queue_for_start.start();
+            });
             queue.recover()?;
             events::forward_queue_events(app.handle(), queue.subscribe_events());
             events::forward_telemetry(app.handle(), queue.subscribe_telemetry());
