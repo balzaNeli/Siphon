@@ -1,3 +1,4 @@
+import { useChunks } from "../../hooks/useChunks";
 import {
   formatBytes,
   formatEta,
@@ -6,7 +7,8 @@ import {
   progressPercent,
 } from "../../lib/format";
 import { useDownloadsStore } from "../../stores/downloads";
-import type { DownloadState, DownloadView } from "../../types";
+import type { ChunkView, DownloadState, DownloadView } from "../../types";
+import { ChunkMap } from "./ChunkMap";
 import { DownloadActions } from "./DownloadActions";
 
 const STATE_LABELS: Record<DownloadState, string> = {
@@ -22,6 +24,24 @@ const STATE_LABELS: Record<DownloadState, string> = {
   cancelled: "Cancelado",
 };
 
+const STATE_TONES: Record<
+  DownloadState,
+  "muted" | "info" | "success" | "warning" | "danger"
+> = {
+  queued: "muted",
+  probing: "info",
+  downloading: "info",
+  paused: "warning",
+  retrying: "warning",
+  awaitingUrl: "warning",
+  verifying: "info",
+  completed: "success",
+  failed: "danger",
+  cancelled: "muted",
+};
+
+const EMPTY_CHUNKS: ChunkView[] = [];
+
 interface DownloadRowProps {
   download: DownloadView;
   selected?: boolean;
@@ -29,8 +49,12 @@ interface DownloadRowProps {
 }
 
 export function DownloadRow({ download, selected = false, onUpdateUrl }: DownloadRowProps) {
-  const percent = progressPercent(download.downloadedBytes, download.totalBytes);
   const select = useDownloadsStore((state) => state.select);
+  const chunks =
+    useDownloadsStore((state) => state.chunksById[download.id]) ?? EMPTY_CHUNKS;
+  useChunks(download.id, download.state);
+
+  const percent = progressPercent(download.downloadedBytes, download.totalBytes);
 
   return (
     <article
@@ -44,21 +68,24 @@ export function DownloadRow({ download, selected = false, onUpdateUrl }: Downloa
           <span className="download-row__filename" title={download.filename}>
             {download.filename}
           </span>
-          <span className="badge">HTTP</span>
-          <span className={`state-label state-label--${download.state}`}>
+          <span className="protocol-badge">HTTP</span>
+          <span className={`state-badge state-badge--${STATE_TONES[download.state]}`}>
             {STATE_LABELS[download.state]}
           </span>
         </div>
-        <div className="download-row__meta">
+        <div className="download-row__meta telemetry">
           <span>{download.host}</span>
-          <span className="telemetry">
+          <span>
             {formatBytes(download.downloadedBytes)} /{" "}
             {download.totalBytes ? formatBytes(download.totalBytes) : "?"}
           </span>
-          <span className="telemetry">{formatPercent(download.downloadedBytes, download.totalBytes)}</span>
+          <span>{formatPercent(download.downloadedBytes, download.totalBytes)}</span>
         </div>
-        <div className="progress-track" aria-hidden="true">
-          <div className="progress-fill" style={{ width: `${percent}%` }} />
+        <div className="download-row__bars">
+          <div className="progress-track" aria-hidden="true">
+            <div className="progress-fill" style={{ width: `${percent}%` }} />
+          </div>
+          <ChunkMap chunks={chunks} className="chunk-map--row" />
         </div>
       </div>
       <div className="download-row__stats telemetry">
@@ -66,7 +93,9 @@ export function DownloadRow({ download, selected = false, onUpdateUrl }: Downloa
         <span className="download-row__eta">
           {download.etaSeconds != null ? formatEta(download.etaSeconds) : "—"}
         </span>
-        <span className="download-row__connections">{download.activeConnections} conn</span>
+        <span className="download-row__connections">
+          {download.activeConnections} conn
+        </span>
       </div>
       <DownloadActions download={download} onUpdateUrl={onUpdateUrl} />
     </article>

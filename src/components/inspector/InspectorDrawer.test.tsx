@@ -28,6 +28,9 @@ it("draws proportional chunk segments with status classes", () => {
 
 it("loads chunks when a download is selected", async () => {
   const mocks = mockIpc();
+  mocks.chunks.mockResolvedValue([
+    chunkFixture({ index: 0, start: 0, end: 100, downloaded: 40, status: "active" }),
+  ]);
   useDownloadsStore.setState({
     items: { d1: downloadFixture() },
     order: ["d1"],
@@ -38,5 +41,8 @@ it("loads chunks when a download is selected", async () => {
   render(<InspectorDrawer />);
 
   expect(screen.getByText("file.zip")).toBeInTheDocument();
+  expect(screen.getByText("C:/Downloads")).toBeInTheDocument();
+  expect(screen.getByText(/sha256/i)).toBeInTheDocument();
+  expect(await screen.findByTestId("chunk-detail")).toBeInTheDocument();
   await waitFor(() => expect(mocks.chunks).toHaveBeenCalledWith("d1"));
 });

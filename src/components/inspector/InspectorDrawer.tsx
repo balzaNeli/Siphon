@@ -1,11 +1,13 @@
-import { useEffect } from "react";
+import { useState } from "react";
 
+import { useChunks } from "../../hooks/useChunks";
 import { formatBytes, formatEta, formatSpeed } from "../../lib/format";
 import { ipc } from "../../lib/ipc";
 import { useDownloadsStore } from "../../stores/downloads";
+import type { ChunkView } from "../../types";
+import { UpdateUrlModal } from "../modals/UpdateUrlModal";
 import { ChunkMap } from "../queue/ChunkMap";
 import { Button } from "../ui/Button";
-import type { ChunkView } from "../../types";
 
 const EMPTY_CHUNKS: ChunkView[] = [];
 
@@ -18,32 +20,20 @@ export function InspectorDrawer() {
     selectedId ? state.chunksById[selectedId] : undefined,
   );
   const chunks = storedChunks ?? EMPTY_CHUNKS;
-  const setChunks = useDownloadsStore((state) => state.setChunks);
+  const [updateUrlOpen, setUpdateUrlOpen] = useState(false);
 
-  useEffect(() => {
-    if (!selectedId) {
-      return;
-    }
-    let cancelled = false;
-    ipc
-      .chunks(selectedId)
-      .then((result) => {
-        if (!cancelled) {
-          setChunks(selectedId, result);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedId, setChunks]);
+  useChunks(selectedId, download?.state ?? "queued");
 
   if (!selectedId || !download) {
     return null;
   }
 
   return (
-    <aside className="inspector" data-testid="inspector-drawer" aria-label="Detalhes do download">
+    <aside
+      className="inspector"
+      data-testid="inspector-drawer"
+      aria-label="Detalhes do download"
+    >
       <header className="inspector__header">
         <h2 className="inspector__title">{download.filename}</h2>
         <Button
@@ -66,19 +56,15 @@ export function InspectorDrawer() {
           <dd className="inspector__url">{download.url}</dd>
         </div>
         <div>
-          <dt>Host</dt>
-          <dd>{download.host}</dd>
+          <dt>Destino</dt>
+          <dd>{download.dir}</dd>
         </div>
         <div>
           <dt>Tamanho</dt>
           <dd>{download.totalBytes ? formatBytes(download.totalBytes) : "?"}</dd>
         </div>
         <div>
-          <dt>Baixado</dt>
-          <dd>{formatBytes(download.downloadedBytes)}</dd>
-        </div>
-        <div>
-          <dt>Conexões</dt>
+          <dt>Conexões ativas</dt>
           <dd>{download.activeConnections}</dd>
         </div>
         <div>
@@ -90,14 +76,40 @@ export function InspectorDrawer() {
           <dd>{download.etaSeconds != null ? formatEta(download.etaSeconds) : "—"}</dd>
         </div>
         <div>
-          <dt>Hash</dt>
-          <dd>{download.hashStatus}</dd>
+          <dt>Checksum</dt>
+          <dd>
+            {download.hashAlgo ?? "sha256"} · {download.computedHash ?? download.hashStatus}
+          </dd>
         </div>
       </dl>
+
+      <div className="inspector__actions">
+        <Button variant="secondary" onClick={() => setUpdateUrlOpen(true)}>
+          Atualizar URL
+        </Button>
+      </div>
 
       <section className="inspector__section">
         <h3 className="inspector__section-title">Chunks</h3>
         <ChunkMap chunks={chunks} />
+        <ul className="inspector__chunks">
+          {chunks.map((chunk) => (
+            <li
+              key={chunk.index}
+              className="inspector__chunk telemetry"
+              data-testid="chunk-detail"
+            >
+              <span>#{chunk.index}</span>
+              <span>
+                {formatBytes(chunk.start)}–{formatBytes(chunk.end)}
+              </span>
+              <span>{formatBytes(chunk.downloaded)}</span>
+              <span className={`chunk-status chunk-status--${chunk.status}`}>
+                {chunk.status}
+              </span>
+            </li>
+          ))}
+        </ul>
       </section>
 
       <div className="inspector__actions">
@@ -108,6 +120,13 @@ export function InspectorDrawer() {
           Abrir pasta
         </Button>
       </div>
+
+      {updateUrlOpen && (
+        <UpdateUrlModal
+          downloadId={download.id}
+          onClose={() => setUpdateUrlOpen(false)}
+        />
+      )}
     </aside>
   );
 }

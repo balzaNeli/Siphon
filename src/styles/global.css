@@ -63,7 +63,7 @@ input {
   justify-content: space-between;
   padding: 0 var(--space-lg);
   border-bottom: 1px solid var(--color-hairline);
-  background: var(--color-canvas);
+  background: var(--color-canvas-soft);
   color: var(--color-ink-soft);
   font-size: 13px;
   font-weight: 500;
@@ -231,6 +231,52 @@ input {
   background: var(--color-surface-raised);
   box-shadow: inset 2px 0 0 var(--color-primary);
   color: var(--color-ink);
+}
+
+.sidebar__label {
+  flex: 1;
+  text-align: left;
+}
+
+.sidebar__count {
+  color: var(--color-ink-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.sidebar__item[aria-current="page"] .sidebar__count {
+  color: var(--color-ink);
+}
+
+.icon {
+  flex: none;
+  color: var(--color-ink-soft);
+}
+
+.sidebar__footer {
+  margin-top: auto;
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--color-hairline);
+}
+
+.bandwidth-sparkline {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  padding: var(--space-sm) var(--space-md);
+}
+
+.bandwidth-sparkline__header {
+  display: flex;
+  justify-content: space-between;
+  color: var(--color-ink-muted);
+  font-size: 11px;
+}
+
+.bandwidth-sparkline svg {
+  display: block;
+  width: 100%;
+  height: 30px;
 }
 
 .queue-canvas {
@@ -497,7 +543,7 @@ input {
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   gap: var(--space-lg);
-  height: 72px;
+  height: 76px;
   padding: var(--space-md) var(--space-lg);
   border: 1px solid var(--color-hairline);
   border-radius: var(--radius-md);
@@ -545,6 +591,22 @@ input {
   font-size: 11px;
 }
 
+.download-row__bars {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.download-row__bars .progress-track {
+  flex: 1;
+}
+
+.chunk-map--row {
+  flex: 0 1 45%;
+  min-width: 120px;
+  max-width: 300px;
+}
+
 .download-row__stats {
   display: flex;
   flex-direction: column;
@@ -580,29 +642,47 @@ input {
   letter-spacing: 0.4px;
 }
 
-.state-label {
-  color: var(--color-ink-muted);
+.protocol-badge {
+  padding: var(--space-xxs) var(--space-xs);
+  border-radius: var(--radius-xs);
+  background: var(--color-surface-raised);
+  color: var(--color-ink-soft);
   font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
 }
 
-.state-label--downloading,
-.state-label--probing,
-.state-label--verifying {
+.state-badge {
+  padding: var(--space-xxs) var(--space-xs);
+  border-radius: var(--radius-xs);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}
+
+.state-badge--info {
+  background: rgba(59, 130, 246, 0.12);
   color: var(--color-primary);
 }
 
-.state-label--awaitingUrl,
-.state-label--retrying,
-.state-label--paused {
+.state-badge--success {
+  background: rgba(16, 185, 129, 0.12);
+  color: var(--color-success);
+}
+
+.state-badge--warning {
+  background: rgba(245, 158, 11, 0.12);
   color: var(--color-warning);
 }
 
-.state-label--failed {
+.state-badge--danger {
+  background: rgba(239, 68, 68, 0.12);
   color: var(--color-error);
 }
 
-.state-label--completed {
-  color: var(--color-success);
+.state-badge--muted {
+  background: var(--color-surface-raised);
+  color: var(--color-ink-muted);
 }
 
 .progress-track {
@@ -794,6 +874,40 @@ input {
 
 .chunk-segment {
   height: 100%;
+}
+
+.inspector__chunks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  margin: var(--space-sm) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.inspector__chunk {
+  display: grid;
+  grid-template-columns: 32px 1fr auto auto;
+  gap: var(--space-sm);
+  color: var(--color-ink-soft);
+  font-size: 11px;
+}
+
+.chunk-status {
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+}
+
+.chunk-status--done {
+  color: var(--color-primary);
+}
+
+.chunk-status--active {
+  color: var(--color-signal);
+}
+
+.chunk-status--pending {
+  color: var(--color-ink-muted);
 }
 
 .segment-done {

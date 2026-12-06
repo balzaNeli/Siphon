@@ -1,31 +1,12 @@
 import { afterEach, vi } from "vitest";
 
 import { useDownloadsStore, visibleDownloads } from "./downloads";
-import { mockIpc } from "../test/ipc-mock";
-import type { DownloadView, TelemetryBatch } from "../types";
+import { downloadFixture, mockIpc } from "../test/ipc-mock";
+import type { TelemetryBatch } from "../types";
 
 afterEach(() => {
   vi.restoreAllMocks();
 });
-
-function downloadFixture(overrides: Partial<DownloadView> = {}): DownloadView {
-  return {
-    id: "d1",
-    filename: "file.zip",
-    url: "https://example.com/file.zip",
-    host: "example.com",
-    category: "archives",
-    state: "downloading",
-    totalBytes: 1000,
-    downloadedBytes: 0,
-    speedBps: 0,
-    etaSeconds: null,
-    activeConnections: 0,
-    hashStatus: "none",
-    createdAt: 1,
-    ...overrides,
-  };
-}
 
 function seedDownloads(): void {
   const items = {

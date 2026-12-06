@@ -24,6 +24,9 @@ export function downloadFixture(
     etaSeconds: null,
     activeConnections: 0,
     hashStatus: "none",
+    dir: "C:/Downloads",
+    computedHash: null,
+    hashAlgo: "sha256",
     createdAt: 1,
     ...overrides,
   };

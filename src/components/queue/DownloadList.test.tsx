@@ -1,9 +1,9 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, vi } from "vitest";
 
 import { useDownloadsStore } from "../../stores/downloads";
-import { downloadFixture, mockIpc } from "../../test/ipc-mock";
+import { chunkFixture, downloadFixture, mockIpc } from "../../test/ipc-mock";
 import type { DownloadView } from "../../types";
 import { DownloadList } from "./DownloadList";
 
@@ -41,6 +41,20 @@ it("renders only the virtualized window for 100 downloads", () => {
   const rows = screen.getAllByTestId("download-row");
   expect(rows.length).toBeGreaterThan(0);
   expect(rows.length).toBeLessThan(100);
+});
+
+it("renders the per-connection chunk map of a row", async () => {
+  const mocks = mockIpc();
+  mocks.chunks.mockResolvedValue([
+    chunkFixture({ index: 0, start: 0, end: 60, downloaded: 60, status: "done" }),
+    chunkFixture({ index: 1, start: 60, end: 100, downloaded: 10, status: "active" }),
+  ]);
+  seedDownloads(1);
+  render(<DownloadList />);
+
+  await waitFor(() => expect(mocks.chunks).toHaveBeenCalledWith("d0"));
+  expect(await screen.findByTestId("chunk-map")).toBeInTheDocument();
+  expect(screen.getAllByTestId("chunk-segment")).toHaveLength(2);
 });
 
 it("selects a row on click", async () => {

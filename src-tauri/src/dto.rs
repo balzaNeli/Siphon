@@ -21,6 +21,9 @@ pub struct DownloadView {
     pub eta_seconds: Option<u64>,
     pub active_connections: u16,
     pub hash_status: String,
+    pub dir: String,
+    pub computed_hash: Option<String>,
+    pub hash_algo: Option<String>,
     pub created_at: i64,
 }
 
@@ -43,6 +46,9 @@ impl DownloadView {
             eta_seconds: None,
             active_connections: 0,
             hash_status: record.hash_status.clone(),
+            dir: record.dir.to_string_lossy().to_string(),
+            computed_hash: record.computed_hash.clone(),
+            hash_algo: record.hash_algo.clone(),
             created_at: record.created_at,
         }
     }
@@ -62,6 +68,9 @@ impl DownloadView {
             eta_seconds: None,
             active_connections: 0,
             hash_status: "none".into(),
+            dir: "C:/Downloads".into(),
+            computed_hash: None,
+            hash_algo: Some("sha256".into()),
             created_at: 1,
         }
     }
@@ -130,6 +139,8 @@ mod tests {
         assert_eq!(json["totalBytes"], 1024);
         assert_eq!(json["downloadedBytes"], 512);
         assert_eq!(json["state"], "downloading");
+        assert_eq!(json["dir"], "C:/Downloads");
+        assert_eq!(json["hashAlgo"], "sha256");
         assert!(json.get("total_bytes").is_none());
     }
 

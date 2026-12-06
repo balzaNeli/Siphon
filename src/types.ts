@@ -23,6 +23,9 @@ export interface DownloadView {
   etaSeconds: number | null;
   activeConnections: number;
   hashStatus: string;
+  dir: string;
+  computedHash: string | null;
+  hashAlgo: string | null;
   createdAt: number;
 }
 

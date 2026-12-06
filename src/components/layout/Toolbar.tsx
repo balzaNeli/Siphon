@@ -4,6 +4,7 @@ import { ipc } from "../../lib/ipc";
 import { useDownloadsStore } from "../../stores/downloads";
 import { useToastsStore } from "../../stores/toasts";
 import { Button } from "../ui/Button";
+import { Icon } from "../ui/Icon";
 
 interface ToolbarProps {
   onAddUrl: () => void;
@@ -42,9 +43,6 @@ export function Toolbar({ onAddUrl, onOpenSettings }: ToolbarProps) {
       <Button variant="secondary" onClick={() => void ipc.resumeAll()}>
         Retomar todos
       </Button>
-      <Button variant="ghost" onClick={onOpenSettings}>
-        Configurações
-      </Button>
       <input
         className="input toolbar__quick"
         aria-label="URL rápida"
@@ -65,6 +63,9 @@ export function Toolbar({ onAddUrl, onOpenSettings }: ToolbarProps) {
         value={search}
         onChange={(event) => setSearch(event.target.value)}
       />
+      <Button variant="icon" aria-label="Configurações" onClick={onOpenSettings}>
+        <Icon name="settings" />
+      </Button>
     </div>
   );
 }
