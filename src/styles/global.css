@@ -257,6 +257,15 @@ input {
   flex: 1;
 }
 
+.status-bar__limiter {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.status-bar__limiter--on {
+  color: var(--color-warning);
+}
+
 /* Controls */
 .btn {
   display: inline-flex;

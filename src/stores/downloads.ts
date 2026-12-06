@@ -21,6 +21,7 @@ export interface DownloadsState {
   selectedId: string | null;
   applyTelemetry: (batch: TelemetryBatch) => void;
   applyStateChange: (event: StateEvent) => void;
+  replaceDownloads: (downloads: DownloadView[]) => void;
   setChunks: (id: string, chunks: ChunkView[]) => void;
   setStatusFilter: (filter: StatusFilter) => void;
   setCategoryFilter: (filter: CategoryFilter) => void;
@@ -107,6 +108,12 @@ export const useDownloadsStore = create<DownloadsState>((set) => ({
         items: { ...state.items, [event.id]: { ...existing, state: event.state } },
       };
     }),
+
+  replaceDownloads: (downloads) =>
+    set(() => ({
+      items: Object.fromEntries(downloads.map((download) => [download.id, download])),
+      order: downloads.map((download) => download.id),
+    })),
 
   setChunks: (id, chunks) =>
     set((state) => ({ chunksById: { ...state.chunksById, [id]: chunks } })),

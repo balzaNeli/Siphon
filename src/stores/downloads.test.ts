@@ -59,6 +59,14 @@ it("merges telemetry into the downloads store", () => {
   expect(useDownloadsStore.getState().totals.downBps).toBe(250);
 });
 
+it("replaces the queue from the backend list", () => {
+  useDownloadsStore.getState().replaceDownloads([
+    downloadFixture({ id: "x" }),
+    downloadFixture({ id: "y" }),
+  ]);
+  expect(useDownloadsStore.getState().order).toEqual(["x", "y"]);
+});
+
 it("filters by status and search", () => {
   seedDownloads();
   useDownloadsStore.getState().setStatusFilter("active");

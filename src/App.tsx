@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { InspectorDrawer } from "./components/inspector/InspectorDrawer";
 import { Sidebar } from "./components/layout/Sidebar";
@@ -11,11 +11,48 @@ import { DownloadList } from "./components/queue/DownloadList";
 import { ToastViewport } from "./components/ui/Toast";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { ipc } from "./lib/ipc";
+import { useDownloadsStore } from "./stores/downloads";
+import { useSettingsStore } from "./stores/settings";
+import { useToastsStore } from "./stores/toasts";
 
 export function App() {
   const [addUrlOpen, setAddUrlOpen] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [deleteFile, setDeleteFile] = useState(false);
+
+  useEffect(() => {
+    const unlisteners: Array<() => void> = [];
+    void ipc.listDownloads().then((downloads) => {
+      useDownloadsStore.getState().replaceDownloads(downloads);
+    });
+    void useSettingsStore.getState().load();
+    void ipc
+      .onTelemetry((batch) => useDownloadsStore.getState().applyTelemetry(batch))
+      .then((unlisten) => unlisteners.push(unlisten));
+    void ipc
+      .onStateChange((event) => useDownloadsStore.getState().applyStateChange(event))
+      .then((unlisten) => unlisteners.push(unlisten));
+    void ipc
+      .onClipboardUrl((url) => {
+        useToastsStore.getState().push({
+          kind: "info",
+          title: "URL copiada",
+          message: url,
+          action: {
+            label: "Adicionar",
+            run: () => {
+              void ipc.addDownload(url);
+            },
+          },
+        });
+      })
+      .then((unlisten) => unlisteners.push(unlisten));
+    return () => {
+      for (const unlisten of unlisteners) {
+        unlisten();
+      }
+    };
+  }, []);
 
   useKeyboardShortcuts({
     onAddUrl: () => setAddUrlOpen(true),

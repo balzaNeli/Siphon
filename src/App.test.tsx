@@ -1,14 +1,41 @@
-import { render, screen } from "@testing-library/react";
-import { App } from "./App";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, vi } from "vitest";
 
-it("renders the Siphon brand", () => {
-  render(<App />);
-  expect(screen.getByText("Siphon")).toBeInTheDocument();
+import { App } from "./App";
+import { mockIpc } from "./test/ipc-mock";
+
+let mocks: ReturnType<typeof mockIpc>;
+
+beforeEach(() => {
+  mocks = mockIpc();
 });
 
-it("renders the four shell regions", () => {
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+it("renders the Siphon brand", async () => {
+  render(<App />);
+  expect(screen.getByText("Siphon")).toBeInTheDocument();
+  await waitFor(() => expect(mocks.listDownloads).toHaveBeenCalled());
+});
+
+it("renders the four shell regions", async () => {
   render(<App />);
   for (const id of ["title-bar", "toolbar", "sidebar", "queue-canvas", "status-bar"]) {
     expect(screen.getByTestId(id)).toBeInTheDocument();
   }
+  await waitFor(() => expect(mocks.listDownloads).toHaveBeenCalled());
+});
+
+it("offers to add a clipboard url", async () => {
+  render(<App />);
+  await waitFor(() => expect(mocks.onClipboardUrl).toHaveBeenCalled());
+
+  const callback = mocks.onClipboardUrl.mock.calls[0]?.[0];
+  act(() => callback?.("https://example.com/a.zip"));
+
+  await userEvent.click(screen.getByRole("button", { name: "Adicionar" }));
+  expect(mocks.addDownload).toHaveBeenCalledWith("https://example.com/a.zip");
 });
