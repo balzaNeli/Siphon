@@ -24,6 +24,8 @@ pub struct DownloadView {
     pub dir: String,
     pub computed_hash: Option<String>,
     pub hash_algo: Option<String>,
+    pub error_kind: Option<String>,
+    pub error_message: Option<String>,
     pub created_at: i64,
 }
 
@@ -49,6 +51,8 @@ impl DownloadView {
             dir: record.dir.to_string_lossy().to_string(),
             computed_hash: record.computed_hash.clone(),
             hash_algo: record.hash_algo.clone(),
+            error_kind: record.error_kind.clone(),
+            error_message: record.error_message.clone(),
             created_at: record.created_at,
         }
     }
@@ -71,6 +75,8 @@ impl DownloadView {
             dir: "C:/Downloads".into(),
             computed_hash: None,
             hash_algo: Some("sha256".into()),
+            error_kind: Some("Network".into()),
+            error_message: Some("connection reset".into()),
             created_at: 1,
         }
     }
@@ -141,6 +147,7 @@ mod tests {
         assert_eq!(json["state"], "downloading");
         assert_eq!(json["dir"], "C:/Downloads");
         assert_eq!(json["hashAlgo"], "sha256");
+        assert_eq!(json["errorMessage"], "connection reset");
         assert!(json.get("total_bytes").is_none());
     }
 

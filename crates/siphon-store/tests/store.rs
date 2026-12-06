@@ -105,3 +105,65 @@ fn settings_have_defaults_and_persist() {
         Some(1_000_000)
     );
 }
+
+#[test]
+fn null_speed_limit_in_a_patch_removes_the_limit() {
+    let mut settings = Settings {
+        global_speed_limit: Some(1_000_000),
+        ..Settings::default()
+    };
+    let keep: siphon_store::models::SettingsPatch =
+        serde_json::from_str(r#"{"maxActiveDownloads": 4}"#).unwrap();
+    settings.apply(&keep);
+    assert_eq!(settings.global_speed_limit, Some(1_000_000));
+
+    let clear: siphon_store::models::SettingsPatch =
+        serde_json::from_str(r#"{"globalSpeedLimit": null}"#).unwrap();
+    settings.apply(&clear);
+    assert_eq!(settings.global_speed_limit, None);
+}
+
+#[test]
+fn settings_validation_rejects_values_that_stall_the_queue() {
+    let invalid = Settings {
+        max_active_downloads: 0,
+        ..Settings::default()
+    };
+    assert!(invalid.validate().is_err());
+    assert!(Settings {
+        connections_per_download: 0,
+        ..Settings::default()
+    }
+    .validate()
+    .is_err());
+    assert!(Settings::default().validate().is_ok());
+    assert_eq!(invalid.normalized().max_active_downloads, 1);
+}
+
+#[test]
+fn transitions_follow_the_lifecycle() {
+    let db = Database::open_in_memory().unwrap();
+    let record = sample_download();
+    db.insert_download(&record).unwrap();
+    db.update_download_state(record.id, DownloadState::Completed, None)
+        .unwrap();
+    assert!(db
+        .transition_download_state(record.id, DownloadState::Queued, None)
+        .is_err());
+    assert_eq!(
+        db.get_download(record.id).unwrap().unwrap().state,
+        DownloadState::Completed
+    );
+}
+
+#[test]
+fn reserves_names_of_unfinished_downloads() {
+    let db = Database::open_in_memory().unwrap();
+    let record = sample_download();
+    db.insert_download(&record).unwrap();
+    assert!(db.filename_reserved(&record.dir, "file.zip").unwrap());
+    assert!(!db.filename_reserved(&record.dir, "other.zip").unwrap());
+    db.update_download_state(record.id, DownloadState::Completed, None)
+        .unwrap();
+    assert!(!db.filename_reserved(&record.dir, "file.zip").unwrap());
+}

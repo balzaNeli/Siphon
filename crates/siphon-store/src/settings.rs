@@ -16,7 +16,8 @@ impl Database {
                 )
                 .optional()?;
             match raw {
-                Some(json) => serde_json::from_str(&json)
+                Some(json) => serde_json::from_str::<Settings>(&json)
+                    .map(Settings::normalized)
                     .map_err(|error| StoreError::Invalid(error.to_string())),
                 None => Ok(Settings::default()),
             }

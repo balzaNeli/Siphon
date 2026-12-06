@@ -3694,6 +3694,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "axum",
+ "bytes",
  "fastrand",
  "futures-util",
  "md-5",
@@ -3713,6 +3714,7 @@ name = "siphon-queue"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "fastrand",
  "serde",
  "siphon-core",
  "siphon-store",

@@ -1,8 +1,11 @@
+use std::sync::atomic::Ordering;
+
 use tauri::State;
 use tauri_plugin_opener::OpenerExt;
 use url::Url;
 use uuid::Uuid;
 
+use siphon_core::state::DownloadState;
 use siphon_store::models::{DownloadRecord, Settings, SettingsPatch};
 
 use crate::dto::{AddOptions, ChunkView, DownloadView};
@@ -33,7 +36,7 @@ pub async fn download_add(
     url: String,
     options: Option<AddOptions>,
 ) -> CommandResult<DownloadView> {
-    let url = Url::parse(&url).map_err(message)?;
+    let url = Url::parse(url.trim()).map_err(message)?;
     let settings = state.queue.settings().map_err(message)?;
     let options = options
         .unwrap_or_default()
@@ -78,7 +81,7 @@ pub async fn download_update_url(
     id: String,
     url: String,
 ) -> CommandResult<()> {
-    let url = Url::parse(&url).map_err(message)?;
+    let url = Url::parse(url.trim()).map_err(message)?;
     if !matches!(url.scheme(), "http" | "https") {
         return Err("Use uma URL http ou https".to_string());
     }
@@ -136,6 +139,9 @@ pub fn download_open_file(
     id: String,
 ) -> CommandResult<()> {
     let record = record(&state, &id)?;
+    if record.state != DownloadState::Completed {
+        return Err("o download ainda não terminou".to_string());
+    }
     app.opener()
         .open_path(
             record
@@ -166,6 +172,13 @@ pub fn settings_get(state: State<'_, AppState>) -> CommandResult<Settings> {
 }
 
 #[tauri::command]
-pub fn settings_set(state: State<'_, AppState>, patch: SettingsPatch) -> CommandResult<Settings> {
-    state.queue.save_settings(patch).map_err(message)
+pub async fn settings_set(
+    state: State<'_, AppState>,
+    patch: SettingsPatch,
+) -> CommandResult<Settings> {
+    let settings = state.queue.save_settings(patch).await.map_err(message)?;
+    state
+        .clipboard_monitoring
+        .store(settings.clipboard_monitoring, Ordering::SeqCst);
+    Ok(settings)
 }

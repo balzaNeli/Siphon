@@ -40,7 +40,10 @@ pub fn forward_queue_events(app: &AppHandle, mut events: broadcast::Receiver<Que
                         },
                     );
                 }
-                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                // Some state changes were dropped: have the UI reload the list from the store.
+                Err(broadcast::error::RecvError::Lagged(_)) => {
+                    let _ = app.emit("downloads:resync", ());
+                }
                 Err(broadcast::error::RecvError::Closed) => break,
             }
         }

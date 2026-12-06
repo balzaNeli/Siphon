@@ -1,3 +1,4 @@
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use tauri::{AppHandle, Emitter, Manager};
@@ -37,6 +38,12 @@ impl ClipboardWatcher {
         self.last_seen = Some(text.to_string());
         extract_first_http_url(text)
     }
+
+    /// Notes the current text without reporting it, so turning monitoring back on does
+    /// not announce something copied while it was off.
+    pub fn observe(&mut self, text: &str) {
+        self.last_seen = Some(text.to_string());
+    }
 }
 
 pub fn spawn_clipboard_watcher(app: AppHandle) {
@@ -47,23 +54,21 @@ pub fn spawn_clipboard_watcher(app: AppHandle) {
         let mut watcher = ClipboardWatcher::default();
         loop {
             std::thread::sleep(POLL_INTERVAL);
-            let monitoring = app
+            let Some(monitoring) = app
                 .try_state::<AppState>()
-                .map(|state| {
-                    state
-                        .db
-                        .get_settings()
-                        .map(|settings| settings.clipboard_monitoring)
-                        .unwrap_or(true)
-                })
-                .unwrap_or(true);
+                .map(|state| state.clipboard_monitoring.load(Ordering::Relaxed))
+            else {
+                continue;
+            };
+            let Ok(text) = clipboard.get_text() else {
+                continue;
+            };
             if !monitoring {
+                watcher.observe(&text);
                 continue;
             }
-            if let Ok(text) = clipboard.get_text() {
-                if let Some(url) = watcher.poll(&text) {
-                    let _ = app.emit("clipboard:url", url.to_string());
-                }
+            if let Some(url) = watcher.poll(&text) {
+                let _ = app.emit("clipboard:url", url.to_string());
             }
         }
     });
@@ -88,6 +93,13 @@ mod tests {
             "https://a.com/x"
         );
         assert!(extract_first_http_url("sem link aqui").is_none());
+    }
+
+    #[test]
+    fn ignores_text_copied_while_monitoring_was_off() {
+        let mut watcher = ClipboardWatcher::default();
+        watcher.observe("https://example.com/a.zip");
+        assert!(watcher.poll("https://example.com/a.zip").is_none());
     }
 
     #[test]

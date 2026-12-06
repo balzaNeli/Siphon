@@ -35,6 +35,7 @@ pub struct TelemetryBatch {
 }
 
 struct Sample {
+    has_speed: bool,
     last_bytes: u64,
     current_bytes: u64,
     last_at: Instant,
@@ -63,12 +64,52 @@ impl TelemetryAggregator {
         active_connections: u16,
         now: Instant,
     ) {
+        self.record(
+            id,
+            Some(state),
+            downloaded_bytes,
+            total_bytes,
+            active_connections,
+            now,
+        );
+    }
+
+    /// Records progress without touching the state: progress can arrive just after a
+    /// state change and must not flip a paused or failed download back to downloading.
+    pub fn update_progress(
+        &mut self,
+        id: DownloadId,
+        downloaded_bytes: u64,
+        total_bytes: Option<u64>,
+        active_connections: u16,
+        now: Instant,
+    ) {
+        self.record(
+            id,
+            None,
+            downloaded_bytes,
+            total_bytes,
+            active_connections,
+            now,
+        );
+    }
+
+    fn record(
+        &mut self,
+        id: DownloadId,
+        state: Option<DownloadState>,
+        downloaded_bytes: u64,
+        total_bytes: Option<u64>,
+        active_connections: u16,
+        now: Instant,
+    ) {
         let entry = self.samples.entry(id).or_insert_with(|| Sample {
+            has_speed: false,
             last_bytes: downloaded_bytes,
             current_bytes: downloaded_bytes,
             last_at: now,
             speed_ewma: 0.0,
-            state,
+            state: state.unwrap_or(DownloadState::Downloading),
             total_bytes,
             active_connections,
         });
@@ -76,16 +117,19 @@ impl TelemetryAggregator {
         if !elapsed.is_zero() {
             let instant =
                 downloaded_bytes.saturating_sub(entry.last_bytes) as f64 / elapsed.as_secs_f64();
-            entry.speed_ewma = if entry.speed_ewma == 0.0 {
-                instant
-            } else {
+            entry.speed_ewma = if entry.has_speed {
                 EWMA_ALPHA * instant + (1.0 - EWMA_ALPHA) * entry.speed_ewma
+            } else {
+                instant
             };
+            entry.has_speed = true;
             entry.last_bytes = downloaded_bytes;
             entry.last_at = now;
         }
         entry.current_bytes = downloaded_bytes;
-        entry.state = state;
+        if let Some(state) = state {
+            entry.state = state;
+        }
         entry.total_bytes = total_bytes;
         entry.active_connections = active_connections;
     }
@@ -96,7 +140,15 @@ impl TelemetryAggregator {
 
     pub fn set_state(&mut self, id: DownloadId, state: DownloadState) {
         if let Some(sample) = self.samples.get_mut(&id) {
+            if sample.state != state {
+                // A new phase starts a new speed measurement.
+                sample.has_speed = false;
+                sample.speed_ewma = 0.0;
+            }
             sample.state = state;
+            if state != DownloadState::Downloading {
+                sample.active_connections = 0;
+            }
         }
     }
 
@@ -131,8 +183,22 @@ impl TelemetryAggregator {
             });
         }
         downloads.sort_by_key(|download| download.id);
+        // Stopped downloads are reported once with their final numbers, then dropped so
+        // the batch does not grow with every download ever started.
+        self.samples.retain(|_, sample| is_live(sample.state));
         TelemetryBatch { downloads, totals }
     }
+}
+
+fn is_live(state: DownloadState) -> bool {
+    matches!(
+        state,
+        DownloadState::Probing
+            | DownloadState::Downloading
+            | DownloadState::Retrying
+            | DownloadState::AwaitingUrl
+            | DownloadState::Verifying
+    )
 }
 
 #[cfg(test)]
@@ -203,5 +269,29 @@ mod tests {
         let batch = agg.snapshot(t0 + Duration::from_secs(1));
         assert_eq!(batch.totals.down_bps, 0);
         assert_eq!(batch.downloads[0].eta_seconds, None);
+    }
+
+    #[test]
+    fn progress_does_not_override_a_stopped_state() {
+        let t0 = Instant::now();
+        let mut agg = TelemetryAggregator::new();
+        let id = Uuid::new_v4();
+        agg.update_progress(id, 100, Some(1000), 2, t0);
+        agg.set_state(id, DownloadState::AwaitingUrl);
+        agg.update_progress(id, 100, Some(1000), 0, t0 + Duration::from_secs(1));
+        let batch = agg.snapshot(t0 + Duration::from_secs(1));
+        assert_eq!(batch.downloads[0].state, DownloadState::AwaitingUrl);
+        assert_eq!(batch.totals.down_bps, 0);
+    }
+
+    #[test]
+    fn stopped_downloads_are_reported_once_then_dropped() {
+        let t0 = Instant::now();
+        let mut agg = TelemetryAggregator::new();
+        let id = Uuid::new_v4();
+        agg.update_progress(id, 100, Some(1000), 2, t0);
+        agg.set_state(id, DownloadState::Failed);
+        assert_eq!(agg.snapshot(t0).downloads.len(), 1);
+        assert!(agg.snapshot(t0).downloads.is_empty());
     }
 }

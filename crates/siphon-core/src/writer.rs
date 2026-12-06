@@ -1,10 +1,13 @@
 use std::fs::File;
 use std::path::Path;
+use std::sync::Arc;
 
 #[cfg(unix)]
 use std::os::unix::fs::FileExt;
 #[cfg(windows)]
 use std::os::windows::fs::FileExt;
+
+use bytes::Bytes;
 
 use crate::retry::{EngineError, ErrorKind};
 
@@ -47,35 +50,74 @@ impl FileWriter {
     }
 
     pub fn write_at(&self, offset: u64, data: &[u8]) -> Result<(), EngineError> {
-        #[cfg(windows)]
-        let written = self.file.seek_write(data, offset);
-        #[cfg(unix)]
-        let written = self.file.write_at(data, offset);
+        write_all_at(&self.file, offset, data).map_err(|err| map_io_error(&err))
+    }
 
-        match written {
-            Ok(n) if n == data.len() => Ok(()),
-            Ok(n) => Err(EngineError::new(
-                ErrorKind::Network,
-                format!("short write at {offset}: {n}/{} bytes", data.len()),
-            )),
-            Err(err) => Err(map_io_error(&err)),
-        }
+    /// Writes on the blocking pool so disk latency never stalls the async runtime.
+    pub async fn write_at_async(
+        self: &Arc<Self>,
+        offset: u64,
+        data: Bytes,
+    ) -> Result<(), EngineError> {
+        let writer = Arc::clone(self);
+        tokio::task::spawn_blocking(move || writer.write_at(offset, &data))
+            .await
+            .map_err(|err| {
+                EngineError::new(ErrorKind::Storage, format!("write task failed: {err}"))
+            })?
     }
 
     pub fn finish(self) -> Result<(), EngineError> {
         self.file.sync_all().map_err(|err| map_io_error(&err))
     }
+
+    /// Flushes to disk through a shared handle; writes still in flight elsewhere are harmless.
+    pub async fn sync_async(self: &Arc<Self>) -> Result<(), EngineError> {
+        let writer = Arc::clone(self);
+        tokio::task::spawn_blocking(move || {
+            writer.file.sync_all().map_err(|err| map_io_error(&err))
+        })
+        .await
+        .map_err(|err| EngineError::new(ErrorKind::Storage, format!("sync task failed: {err}")))?
+    }
+}
+
+#[cfg(unix)]
+fn write_all_at(file: &File, offset: u64, data: &[u8]) -> std::io::Result<()> {
+    file.write_all_at(data, offset)
+}
+
+#[cfg(windows)]
+fn write_all_at(file: &File, mut offset: u64, mut data: &[u8]) -> std::io::Result<()> {
+    while !data.is_empty() {
+        match file.seek_write(data, offset) {
+            Ok(0) => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::WriteZero,
+                    "failed to write whole buffer",
+                ))
+            }
+            Ok(written) => {
+                data = &data[written..];
+                offset += written as u64;
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(err) => return Err(err),
+        }
+    }
+    Ok(())
 }
 
 pub fn map_io_error(err: &std::io::Error) -> EngineError {
     let kind = match err.kind() {
         std::io::ErrorKind::PermissionDenied => ErrorKind::Permission,
+        std::io::ErrorKind::StorageFull => ErrorKind::DiskFull,
         _ => match err.raw_os_error() {
             #[cfg(unix)]
             Some(28) => ErrorKind::DiskFull, // ENOSPC
             #[cfg(windows)]
             Some(112) => ErrorKind::DiskFull, // ERROR_DISK_FULL
-            _ => ErrorKind::Network,
+            _ => ErrorKind::Storage,
         },
     };
     EngineError::new(kind, err.to_string())
@@ -147,5 +189,12 @@ mod tests {
             map_io_error(&std::io::Error::from_raw_os_error(112)).kind, // ERROR_DISK_FULL
             ErrorKind::DiskFull
         );
+    }
+
+    #[test]
+    fn maps_unknown_io_errors_to_non_retryable_storage() {
+        let error = map_io_error(&std::io::Error::from(std::io::ErrorKind::NotFound));
+        assert_eq!(error.kind, ErrorKind::Storage);
+        assert!(!error.is_retryable());
     }
 }
