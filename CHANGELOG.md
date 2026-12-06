@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- BitTorrent support: magnet links, `.torrent` URLs and local `.torrent` files, downloaded through an embedded librqbit session behind the same `DownloadEngine` contract (pause/resume, cancel, speed limit, upload telemetry).
+- Video and stream capture through yt-dlp, with FFmpeg merging separate tracks when available; HTML pages are routed to the capture engine automatically, or on demand with the "Capturar vídeo" option.
+- `EngineRouter` dispatching downloads by protocol; downloads now record their protocol (database migration v2).
+- Settings for the yt-dlp and FFmpeg paths, with the detected versions shown.
+- UI: protocol badges, Torrents and Streams categories, a `.torrent` picker and magnet links in the add dialog, quick add and clipboard monitoring.
+
 ### Fixed
 
 - Resume no longer leaves holes when a multi-connection download is paused with ranges still pending, and a single-stream partial is resumed from its real offset.
