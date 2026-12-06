@@ -2,3 +2,8 @@
 name = "siphon-queue"
 version.workspace = true
 edition.workspace = true
+
+[dependencies]
+siphon-core = { path = "../siphon-core" }
+serde.workspace = true
+uuid.workspace = true
