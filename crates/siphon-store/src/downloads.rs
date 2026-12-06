@@ -89,7 +89,10 @@ impl Database {
         };
         self.with_conn(|conn| {
             let changed = conn.execute(
-                "UPDATE downloads SET state = ?2, error_kind = ?3, error_message = ?4, updated_at = ?5 WHERE id = ?1",
+                "UPDATE downloads SET state = ?2, error_kind = ?3, error_message = ?4,
+                    completed_at = CASE WHEN ?2 IN ('completed', 'failed', 'cancelled') THEN ?5 ELSE completed_at END,
+                    updated_at = ?5
+                 WHERE id = ?1",
                 params![id.to_string(), state.as_str(), kind, message, now_ms()],
             )?;
             if changed == 0 {
@@ -109,6 +112,19 @@ impl Database {
             let changed = conn.execute(
                 "UPDATE downloads SET downloaded_bytes = ?2, updated_at = ?3 WHERE id = ?1",
                 params![id.to_string(), downloaded, updated_at],
+            )?;
+            if changed == 0 {
+                return Err(StoreError::NotFound);
+            }
+            Ok(())
+        })
+    }
+
+    pub fn update_download_url(&self, id: Uuid, url: &str) -> Result<(), StoreError> {
+        self.with_conn(|conn| {
+            let changed = conn.execute(
+                "UPDATE downloads SET url = ?2, updated_at = ?3 WHERE id = ?1",
+                params![id.to_string(), url, now_ms()],
             )?;
             if changed == 0 {
                 return Err(StoreError::NotFound);

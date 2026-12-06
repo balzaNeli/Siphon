@@ -5,5 +5,14 @@ edition.workspace = true
 
 [dependencies]
 siphon-core = { path = "../siphon-core" }
+siphon-store = { path = "../siphon-store" }
 serde.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+url.workspace = true
 uuid.workspace = true
+
+[dev-dependencies]
+async-trait.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
