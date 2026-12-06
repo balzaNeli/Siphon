@@ -364,9 +364,9 @@ fn steals_half_of_the_slowest_remaining_chunk() {
     assert!(matches!(s.next(WorkerId(1), t0), SchedulerAction::Idle));
     s.report(WorkerId(0), 1 << 20, t0 + Duration::from_secs(1));
     let SchedulerAction::Steal(stolen) = s.next(WorkerId(1), t0 + Duration::from_secs(1)) else { panic!() };
-    assert_eq!(stolen.start, 4 << 20);
+    assert_eq!(stolen.start, 4_718_592); // 1 MiB baixado + metade dos 7 MiB restantes
     assert_eq!(stolen.end.load(Ordering::SeqCst), 8 << 20);
-    assert_eq!(a.end.load(Ordering::SeqCst), 4 << 20);
+    assert_eq!(a.end.load(Ordering::SeqCst), 4_718_592);
 }
 
 #[test]
