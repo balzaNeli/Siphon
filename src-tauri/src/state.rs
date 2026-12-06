@@ -1,0 +1,9 @@
+use std::sync::Arc;
+
+use siphon_queue::manager::QueueManager;
+use siphon_store::db::Database;
+
+pub struct AppState {
+    pub queue: Arc<QueueManager>,
+    pub db: Arc<Database>,
+}

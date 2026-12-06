@@ -37,6 +37,26 @@ pub enum DownloadControl {
     UpdateUrl(Url),
 }
 
+/// Cloneable control channel of a running download, kept by the queue.
+#[derive(Clone, Debug)]
+pub struct DownloadControlHandle {
+    control: watch::Sender<Option<DownloadControl>>,
+}
+
+impl DownloadControlHandle {
+    pub fn pause(&self) {
+        let _ = self.control.send(Some(DownloadControl::Pause));
+    }
+
+    pub fn cancel(&self) {
+        let _ = self.control.send(Some(DownloadControl::Cancel));
+    }
+
+    pub fn update_url(&self, url: Url) {
+        let _ = self.control.send(Some(DownloadControl::UpdateUrl(url)));
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct DownloadOutcome {
     pub downloaded_bytes: u64,
@@ -52,11 +72,17 @@ pub struct DownloadHandle {
 }
 
 impl DownloadHandle {
-    pub(crate) fn new(
+    pub fn new(
         control: watch::Sender<Option<DownloadControl>>,
         join: JoinHandle<Result<DownloadOutcome, EngineError>>,
     ) -> Self {
         Self { control, join }
+    }
+
+    pub fn control(&self) -> DownloadControlHandle {
+        DownloadControlHandle {
+            control: self.control.clone(),
+        }
     }
 
     pub fn pause(&self) {

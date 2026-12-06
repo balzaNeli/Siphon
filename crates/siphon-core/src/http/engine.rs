@@ -14,6 +14,7 @@ use crate::engine::{
     EngineEvent, ProgressListener,
 };
 use crate::http::probe::{probe, total_from_content_range};
+use crate::limiter::SpeedLimiter;
 use crate::retry::{classify_status, Backoff, EngineError, ErrorKind};
 use crate::scheduler::{Assignment, ChunkScheduler, SchedulerAction, SchedulerConfig, WorkerId};
 use crate::state::DownloadState;
@@ -31,6 +32,7 @@ pub struct HttpDownloadEngine {
     client: reqwest::Client,
     connections: u16,
     min_chunk: u64,
+    limiter: Arc<SpeedLimiter>,
 }
 
 impl HttpDownloadEngine {
@@ -39,6 +41,7 @@ impl HttpDownloadEngine {
             client,
             connections: 8,
             min_chunk: 1024 * 1024,
+            limiter: Arc::new(SpeedLimiter::new(None)),
         }
     }
 
@@ -47,7 +50,13 @@ impl HttpDownloadEngine {
             client: reqwest::Client::new(),
             connections,
             min_chunk,
+            limiter: Arc::new(SpeedLimiter::new(None)),
         }
+    }
+
+    pub fn with_limiter(mut self, limiter: Arc<SpeedLimiter>) -> Self {
+        self.limiter = limiter;
+        self
     }
 }
 
@@ -83,11 +92,15 @@ impl DownloadEngine for HttpDownloadEngine {
             connections: self.connections.max(1),
             min_chunk: self.min_chunk,
         };
+        let limiter = self.limiter.clone();
         let join = tokio::spawn(async move {
             if multi {
-                run_multi(client, task, listener, control_rx, probed, settings).await
+                run_multi(
+                    client, task, listener, control_rx, probed, settings, limiter,
+                )
+                .await
             } else {
-                run_single_stream(client, task, listener, control_rx, probed).await
+                run_single_stream(client, task, listener, control_rx, probed, limiter).await
             }
         });
         Ok(DownloadHandle::new(control, join))
@@ -160,6 +173,7 @@ async fn run_single_stream(
     listener: ProgressListener,
     mut control: watch::Receiver<Option<DownloadControl>>,
     probed: Probe,
+    limiter: Arc<SpeedLimiter>,
 ) -> Result<DownloadOutcome, EngineError> {
     let DownloadTask { spec, resume } = task;
     let path = spec.destination_dir.join(&spec.filename);
@@ -242,6 +256,7 @@ async fn run_single_stream(
                 chunk = response.chunk() => {
                     match chunk {
                         Ok(Some(bytes)) => {
+                            limiter.acquire(bytes.len() as u64).await;
                             writer.write_at(downloaded, &bytes)?;
                             downloaded += bytes.len() as u64;
                             if last_emit.elapsed() >= PROGRESS_INTERVAL {
@@ -369,6 +384,7 @@ struct WorkerContext {
     url: Url,
     writer: Arc<FileWriter>,
     shared: Arc<MultiShared>,
+    limiter: Arc<SpeedLimiter>,
 }
 
 enum RangeEnd {
@@ -384,6 +400,7 @@ async fn run_multi(
     control: watch::Receiver<Option<DownloadControl>>,
     probed: Probe,
     settings: EngineSettings,
+    limiter: Arc<SpeedLimiter>,
 ) -> Result<DownloadOutcome, EngineError> {
     let total = probed
         .total_bytes
@@ -451,6 +468,7 @@ async fn run_multi(
                 url: probed.final_url.clone(),
                 writer: writer.clone(),
                 shared: shared.clone(),
+                limiter: limiter.clone(),
             },
             control.clone(),
         ));
@@ -718,6 +736,7 @@ async fn stream_range(
                             return Ok(RangeEnd::Complete);
                         }
                         let allowed = ((end - pos).min(bytes.len() as u64)) as usize;
+                        context.limiter.acquire(allowed as u64).await;
                         context.writer.write_at(pos, &bytes[..allowed])?;
                         let new_pos = pos + allowed as u64;
                         assignment.position.store(new_pos, Ordering::SeqCst);
