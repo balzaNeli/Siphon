@@ -81,6 +81,11 @@ export function DownloadRow({ download, selected = false, onUpdateUrl }: Downloa
           </span>
           <span>{formatPercent(download.downloadedBytes, download.totalBytes)}</span>
         </div>
+        {download.errorMessage && (
+          <p className="download-row__error" title={download.errorMessage}>
+            {download.errorMessage}
+          </p>
+        )}
         <div className="download-row__bars">
           <div className="progress-track" aria-hidden="true">
             <div className="progress-fill" style={{ width: `${percent}%` }} />

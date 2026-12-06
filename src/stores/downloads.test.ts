@@ -103,3 +103,59 @@ it("navigates selection with next and previous", () => {
   useDownloadsStore.getState().selectPrevious();
   expect(useDownloadsStore.getState().selectedId).toBe("d1");
 });
+
+it("keeps the state from state events when telemetry disagrees", () => {
+  useDownloadsStore.setState({
+    items: { d1: downloadFixture({ state: "awaitingUrl" }) },
+    order: ["d1"],
+  });
+  useDownloadsStore.getState().applyTelemetry({
+    downloads: [
+      {
+        id: "d1",
+        state: "downloading",
+        downloadedBytes: 400,
+        totalBytes: 1000,
+        speedBps: 900,
+        etaSeconds: 1,
+        activeConnections: 4,
+      },
+    ],
+    totals: { downBps: 900, upBps: 0, activeConnections: 4 },
+  });
+  const item = useDownloadsStore.getState().items["d1"];
+  expect(item?.state).toBe("awaitingUrl");
+  expect(item?.downloadedBytes).toBe(400);
+  expect(item?.speedBps).toBe(0);
+});
+
+it("records the error of a failed download and clears live numbers", () => {
+  useDownloadsStore.setState({
+    items: { d1: downloadFixture({ speedBps: 500, activeConnections: 3, etaSeconds: 9 }) },
+    order: ["d1"],
+  });
+  useDownloadsStore
+    .getState()
+    .applyStateChange({ id: "d1", state: "failed", error: "disco cheio" });
+  const item = useDownloadsStore.getState().items["d1"];
+  expect(item?.state).toBe("failed");
+  expect(item?.errorMessage).toBe("disco cheio");
+  expect(item?.speedBps).toBe(0);
+  expect(item?.activeConnections).toBe(0);
+
+  useDownloadsStore.getState().applyStateChange({ id: "d1", state: "queued", error: null });
+  expect(useDownloadsStore.getState().items["d1"]?.errorMessage).toBeNull();
+});
+
+it("reloads the list while keeping cached chunks", async () => {
+  const mocks = mockIpc();
+  mocks.listDownloads.mockResolvedValue([downloadFixture({ id: "d1", state: "paused" })]);
+  useDownloadsStore.setState({
+    items: { d1: downloadFixture({ state: "downloading" }) },
+    order: ["d1"],
+    chunksById: { d1: [] },
+  });
+  await useDownloadsStore.getState().reload();
+  expect(useDownloadsStore.getState().items["d1"]?.state).toBe("paused");
+  expect(useDownloadsStore.getState().chunksById["d1"]).toEqual([]);
+});

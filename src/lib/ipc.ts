@@ -38,4 +38,5 @@ export const ipc = {
     listen<StateEvent>("download:state", (event) => cb(event.payload)),
   onClipboardUrl: (cb: (url: string) => void) =>
     listen<string>("clipboard:url", (event) => cb(event.payload)),
+  onResync: (cb: () => void) => listen<null>("downloads:resync", () => cb()),
 };

@@ -27,6 +27,8 @@ export function downloadFixture(
     dir: "C:/Downloads",
     computedHash: null,
     hashAlgo: "sha256",
+    errorKind: null,
+    errorMessage: null,
     createdAt: 1,
     ...overrides,
   };
@@ -92,5 +94,6 @@ export function mockIpc() {
     onTelemetry: vi.spyOn(ipc, "onTelemetry").mockResolvedValue(() => {}),
     onStateChange: vi.spyOn(ipc, "onStateChange").mockResolvedValue(() => {}),
     onClipboardUrl: vi.spyOn(ipc, "onClipboardUrl").mockResolvedValue(() => {}),
+    onResync: vi.spyOn(ipc, "onResync").mockResolvedValue(() => {}),
   };
 }

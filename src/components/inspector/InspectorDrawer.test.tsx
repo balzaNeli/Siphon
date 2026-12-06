@@ -46,3 +46,18 @@ it("loads chunks when a download is selected", async () => {
   expect(await screen.findByTestId("chunk-detail")).toBeInTheDocument();
   await waitFor(() => expect(mocks.chunks).toHaveBeenCalledWith("d1"));
 });
+
+it("shows the failure reason and hides actions that cannot work", () => {
+  mockIpc();
+  useDownloadsStore.setState({
+    items: {
+      d1: downloadFixture({ state: "failed", errorMessage: "hash doesn't match the expected value" }),
+    },
+    order: ["d1"],
+    selectedId: "d1",
+    chunksById: {},
+  });
+  render(<InspectorDrawer />);
+  expect(screen.getByText("hash doesn't match the expected value")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Abrir arquivo" })).not.toBeInTheDocument();
+});

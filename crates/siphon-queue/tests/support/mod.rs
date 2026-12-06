@@ -9,7 +9,7 @@ use siphon_core::engine::{
     DownloadControl, DownloadEngine, DownloadHandle, DownloadOutcome, EngineCapabilities,
     EngineEvent, ProgressListener,
 };
-use siphon_core::retry::EngineError;
+use siphon_core::retry::{EngineError, ErrorKind};
 use siphon_core::state::DownloadState;
 use siphon_core::types::{Chunk, DownloadTask, EngineStats, Probe, ResumeState};
 use tokio::sync::watch;
@@ -20,6 +20,10 @@ pub struct FakeEngine {
     pub max_active: Arc<AtomicUsize>,
     pub content: Vec<u8>,
     pub fail_with: Option<EngineError>,
+    /// Fails this many starts with a transient network error before working.
+    pub transient_failures: Arc<AtomicUsize>,
+    pub start_delay: Duration,
+    pub starts: Arc<AtomicUsize>,
 }
 
 impl FakeEngine {
@@ -29,7 +33,20 @@ impl FakeEngine {
             max_active: Arc::new(AtomicUsize::new(0)),
             content,
             fail_with: None,
+            transient_failures: Arc::new(AtomicUsize::new(0)),
+            start_delay: Duration::ZERO,
+            starts: Arc::new(AtomicUsize::new(0)),
         }
+    }
+
+    pub fn with_start_delay(mut self, delay: Duration) -> Self {
+        self.start_delay = delay;
+        self
+    }
+
+    pub fn with_transient_failures(self, count: usize) -> Self {
+        self.transient_failures.store(count, Ordering::SeqCst);
+        self
     }
 
     pub fn failing(error: EngineError) -> Self {
@@ -38,6 +55,9 @@ impl FakeEngine {
             max_active: Arc::new(AtomicUsize::new(0)),
             content: Vec::new(),
             fail_with: Some(error),
+            transient_failures: Arc::new(AtomicUsize::new(0)),
+            start_delay: Duration::ZERO,
+            starts: Arc::new(AtomicUsize::new(0)),
         }
     }
 
@@ -81,8 +101,21 @@ impl DownloadEngine for FakeEngine {
         task: DownloadTask,
         listener: ProgressListener,
     ) -> Result<DownloadHandle, EngineError> {
+        self.starts.fetch_add(1, Ordering::SeqCst);
+        if !self.start_delay.is_zero() {
+            tokio::time::sleep(self.start_delay).await;
+        }
         if let Some(error) = &self.fail_with {
             return Err(error.clone());
+        }
+        if self
+            .transient_failures
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                left.checked_sub(1)
+            })
+            .is_ok()
+        {
+            return Err(EngineError::new(ErrorKind::Network, "connection refused"));
         }
         let active = self.active.clone();
         let current = active.fetch_add(1, Ordering::SeqCst) + 1;

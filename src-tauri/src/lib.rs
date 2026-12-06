@@ -5,8 +5,10 @@ mod events;
 mod state;
 mod tray;
 
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
+use siphon_core::http::default_client;
 use siphon_core::http::engine::HttpDownloadEngine;
 use siphon_core::limiter::SpeedLimiter;
 use siphon_queue::manager::{QueueConfig, QueueManager};
@@ -26,7 +28,7 @@ pub fn run() {
             let settings = db.get_settings()?;
             let limiter = Arc::new(SpeedLimiter::new(settings.global_speed_limit));
             let engine = Arc::new(
-                HttpDownloadEngine::new(reqwest::Client::new())
+                HttpDownloadEngine::new(default_client())
                     .with_connections(settings.connections_per_download)
                     .with_min_chunk(1024 * 1024)
                     .with_limiter(limiter.clone()),
@@ -35,7 +37,7 @@ pub fn run() {
                 max_active_downloads: settings.max_active_downloads,
                 connections_per_download: settings.connections_per_download,
                 min_chunk_bytes: 1024 * 1024,
-                max_retries: 10,
+                max_retries: 5,
                 verify_hash_by_default: settings.verify_hash_by_default,
             };
             let queue = Arc::new(QueueManager::new(engine, db.clone(), config, limiter));
@@ -48,7 +50,11 @@ pub fn run() {
             queue.recover()?;
             events::forward_queue_events(app.handle(), queue.subscribe_events());
             events::forward_telemetry(app.handle(), queue.subscribe_telemetry());
-            app.manage(AppState { queue, db });
+            app.manage(AppState {
+                queue,
+                db,
+                clipboard_monitoring: Arc::new(AtomicBool::new(settings.clipboard_monitoring)),
+            });
             tray::build_tray(app)?;
             clipboard::spawn_clipboard_watcher(app.handle().clone());
             if let Some(window) = app.get_webview_window("main") {

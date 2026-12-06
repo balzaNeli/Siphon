@@ -1,7 +1,17 @@
 import { useEffect } from "react";
 
+import { runAction } from "../lib/actions";
 import { ipc } from "../lib/ipc";
+import type { DownloadState } from "../types";
 import { useDownloadsStore } from "../stores/downloads";
+
+const PAUSABLE = new Set<DownloadState>([
+  "queued",
+  "probing",
+  "downloading",
+  "retrying",
+  "awaitingUrl",
+]);
 
 interface ShortcutOptions {
   onAddUrl: () => void;
@@ -49,10 +59,10 @@ export function useKeyboardShortcuts({
           return;
         }
         event.preventDefault();
-        if (download.state === "paused" || download.state === "queued") {
-          void ipc.resume(download.id);
-        } else {
-          void ipc.pause(download.id);
+        if (download.state === "paused") {
+          void runAction("Não foi possível retomar", () => ipc.resume(download.id));
+        } else if (PAUSABLE.has(download.state)) {
+          void runAction("Não foi possível pausar", () => ipc.pause(download.id));
         }
         return;
       }

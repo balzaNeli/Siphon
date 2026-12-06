@@ -40,3 +40,22 @@ async fn reads_disposition_filename() {
         .unwrap();
     assert_eq!(probe.filename.as_deref(), Some("Relatório final.pdf"));
 }
+
+#[tokio::test]
+async fn detects_range_support_when_head_omits_accept_ranges() {
+    let server = TestServer::spawn().await;
+    let probe = probe(&reqwest::Client::new(), &server.url("/head-no-accept"))
+        .await
+        .unwrap();
+    assert_eq!(probe.total_bytes, Some(FILE.len() as u64));
+    assert!(probe.supports_ranges);
+}
+
+#[tokio::test]
+async fn names_the_file_after_the_url_without_content_disposition() {
+    let server = TestServer::spawn().await;
+    let probe = probe(&reqwest::Client::new(), &server.url("/file.bin"))
+        .await
+        .unwrap();
+    assert_eq!(probe.filename.as_deref(), Some("file.bin"));
+}

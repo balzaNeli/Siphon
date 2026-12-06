@@ -13,6 +13,8 @@ pub enum ErrorKind {
     Permission,
     InvalidUrl,
     ResourceChanged,
+    /// Local I/O failure that retrying the network will not fix.
+    Storage,
     Cancelled,
 }
 
@@ -87,6 +89,7 @@ mod tests {
         assert!(EngineError::new(ErrorKind::Server, "500").is_retryable());
         assert!(!EngineError::new(ErrorKind::AuthExpired, "403").is_retryable());
         assert!(!EngineError::new(ErrorKind::DiskFull, "x").is_retryable());
+        assert!(!EngineError::new(ErrorKind::Storage, "x").is_retryable());
     }
 
     #[test]

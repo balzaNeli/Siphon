@@ -860,6 +860,24 @@ input {
   font-size: 12px;
 }
 
+.inspector__error,
+.download-row__error {
+  margin: 0;
+  color: var(--color-error);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.inspector__error {
+  padding: 0 var(--space-md) var(--space-sm);
+}
+
+.download-row__error {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .inspector__url {
   color: var(--color-ink-soft) !important;
 }

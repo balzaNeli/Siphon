@@ -1,3 +1,4 @@
+import { runAction } from "../../lib/actions";
 import { formatSpeed } from "../../lib/format";
 import { useDownloadsStore } from "../../stores/downloads";
 import { useSettingsStore } from "../../stores/settings";
@@ -23,7 +24,7 @@ export function StatusBar() {
             : "status-bar__limiter"
         }
         aria-label={limited ? "Desativar limitador" : "Ativar limitador"}
-        onClick={() => void toggleSpeedLimit()}
+        onClick={() => void runAction("Não foi possível alterar o limitador", toggleSpeedLimit)}
       >
         {limited
           ? `Limitador: ${formatSpeed(settings?.globalSpeedLimit ?? 0)}`

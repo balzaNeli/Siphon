@@ -1,10 +1,26 @@
 import { useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 
+import { errorText, reportError } from "../../lib/actions";
 import { useDownloadsStore } from "../../stores/downloads";
 import type { AddOptions } from "../../types";
 import { Button } from "../ui/Button";
 import { Modal } from "../ui/Modal";
+
+const HASH_LENGTH = { sha256: 64, md5: 32 } as const;
+
+/** Returns the normalized hex digest, or an error message for the user. */
+export function normalizeHash(
+  value: string,
+  algo: "sha256" | "md5",
+): { hash: string } | { error: string } {
+  const hash = value.trim().toLowerCase();
+  const length = HASH_LENGTH[algo];
+  if (!/^[0-9a-f]+$/.test(hash) || hash.length !== length) {
+    return { error: `O hash ${algo.toUpperCase()} deve ter ${length} dígitos hexadecimais` };
+  }
+  return { hash };
+}
 
 interface AddUrlModalProps {
   open: boolean;
@@ -24,35 +40,46 @@ export function AddUrlModal({ open, onClose }: AddUrlModalProps) {
   }
 
   const pickFolder = async () => {
-    const folder = await openDialog({ directory: true });
-    if (typeof folder === "string") {
-      setDestinationDir(folder);
+    try {
+      const folder = await openDialog({ directory: true });
+      if (typeof folder === "string") {
+        setDestinationDir(folder);
+      }
+    } catch (failure) {
+      reportError("Não foi possível escolher a pasta", failure);
     }
   };
 
   const submit = async () => {
-    if (!/^https?:\/\/\S+$/i.test(url)) {
+    const trimmedUrl = url.trim();
+    if (!/^https?:\/\/\S+$/i.test(trimmedUrl)) {
       setError("Use uma URL http ou https");
       return;
     }
     const options: AddOptions = {};
-    if (destinationDir) {
-      options.destinationDir = destinationDir;
+    if (destinationDir.trim()) {
+      options.destinationDir = destinationDir.trim();
     }
-    if (expectedHash) {
-      options.expectedHash = expectedHash;
+    if (expectedHash.trim()) {
+      const checked = normalizeHash(expectedHash, hashAlgo);
+      if ("error" in checked) {
+        setError(checked.error);
+        return;
+      }
+      options.expectedHash = checked.hash;
       options.hashAlgo = hashAlgo;
     }
     try {
       if (Object.keys(options).length > 0) {
-        await useDownloadsStore.getState().addDownload(url, options);
+        await useDownloadsStore.getState().addDownload(trimmedUrl, options);
       } else {
-        await useDownloadsStore.getState().addDownload(url);
+        await useDownloadsStore.getState().addDownload(trimmedUrl);
       }
-      onClose();
     } catch (failure) {
-      setError(String(failure));
+      setError(errorText(failure));
+      return;
     }
+    onClose();
   };
 
   return (
@@ -98,7 +125,10 @@ export function AddUrlModal({ open, onClose }: AddUrlModalProps) {
             <input
               className="input"
               value={expectedHash}
-              onChange={(event) => setExpectedHash(event.target.value)}
+              onChange={(event) => {
+                setExpectedHash(event.target.value);
+                setError(null);
+              }}
             />
           </label>
           <label className="field">
@@ -106,7 +136,10 @@ export function AddUrlModal({ open, onClose }: AddUrlModalProps) {
             <select
               className="input"
               value={hashAlgo}
-              onChange={(event) => setHashAlgo(event.target.value as "sha256" | "md5")}
+              onChange={(event) => {
+                setHashAlgo(event.target.value === "md5" ? "md5" : "sha256");
+                setError(null);
+              }}
             >
               <option value="sha256">SHA-256</option>
               <option value="md5">MD5</option>

@@ -7,56 +7,78 @@ use reqwest::{Client, Response, StatusCode};
 use url::Url;
 
 use crate::filename::derive_filename;
-use crate::retry::{classify_status, EngineError, ErrorKind};
+use crate::retry::{classify_status, EngineError};
 use crate::types::Probe;
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Discovers size, range support and metadata with a HEAD request,
-/// falling back to a one-byte ranged GET when HEAD is not usable.
+/// Discovers size, range support and metadata with a HEAD request, falling back to a
+/// one-byte ranged GET when HEAD fails, has no size or does not announce range support
+/// (many servers omit `Accept-Ranges` on HEAD yet serve ranges fine).
 pub async fn probe(client: &Client, url: &Url) -> Result<Probe, EngineError> {
-    let head = client
-        .head(url.clone())
-        .timeout(PROBE_TIMEOUT)
-        .send()
-        .await
-        .map_err(network_error)?;
-
-    if head.status().is_success() {
-        if let Some(total) = content_length(&head) {
-            let supports_ranges = accepts_ranges(&head);
-            return Ok(build_probe(&head, Some(total), supports_ranges));
+    let head = client.head(url.clone()).timeout(PROBE_TIMEOUT).send().await;
+    if let Ok(head) = &head {
+        if head.status().is_success() && accepts_ranges(head) {
+            if let Some(total) = content_length(head) {
+                return Ok(build_probe(head, Some(total), true));
+            }
         }
     }
 
-    let response = client
+    let response = match client
         .get(url.clone())
         .header(RANGE, "bytes=0-0")
         .timeout(PROBE_TIMEOUT)
         .send()
         .await
-        .map_err(network_error)?;
+    {
+        Ok(response) => response,
+        Err(error) => {
+            return match head_fallback(&head) {
+                Some(probe) => Ok(probe),
+                None => Err(network_error(error)),
+            }
+        }
+    };
 
     let status = response.status();
     if !status.is_success() {
+        if let Some(probe) = head_fallback(&head) {
+            return Ok(probe);
+        }
         return Err(EngineError::new(
             classify_status(status.as_u16()),
             format!("probe failed with HTTP {status}"),
         ));
     }
 
-    let total = total_from_content_range(&response).or_else(|| content_length(&response));
+    let total = if status == StatusCode::PARTIAL_CONTENT {
+        total_from_content_range(&response)
+    } else {
+        content_length(&response)
+    };
     let supports_ranges = status == StatusCode::PARTIAL_CONTENT || accepts_ranges(&response);
     Ok(build_probe(&response, total, supports_ranges))
+}
+
+/// A HEAD that worked is still better than nothing when the ranged GET fails.
+fn head_fallback(head: &Result<Response, reqwest::Error>) -> Option<Probe> {
+    let head = head.as_ref().ok()?;
+    if !head.status().is_success() {
+        return None;
+    }
+    let total = content_length(head)?;
+    Some(build_probe(head, Some(total), false))
 }
 
 fn build_probe(response: &Response, total_bytes: Option<u64>, supports_ranges: bool) -> Probe {
     let final_url = response.url().clone();
     let headers = response.headers();
-    let filename = headers
+    let disposition = headers
         .get(CONTENT_DISPOSITION)
-        .and_then(|value| value.to_str().ok())
-        .map(|disposition| derive_filename(Some(disposition), &final_url));
+        .and_then(|value| value.to_str().ok());
+    // Without Content-Disposition the name still comes from the URL path.
+    let filename = Some(derive_filename(disposition, &final_url));
     Probe {
         final_url,
         filename,
@@ -103,10 +125,5 @@ fn accepts_ranges(response: &Response) -> bool {
 }
 
 fn network_error(error: reqwest::Error) -> EngineError {
-    let kind = if error.is_timeout() {
-        ErrorKind::Timeout
-    } else {
-        ErrorKind::Network
-    };
-    EngineError::new(kind, error.to_string())
+    crate::http::common::network_error(error)
 }

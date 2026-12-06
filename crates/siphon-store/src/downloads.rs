@@ -1,10 +1,12 @@
 use std::str::FromStr;
 
-use rusqlite::{named_params, params, OptionalExtension, Row};
+use std::path::Path;
+
+use rusqlite::{named_params, params, Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
 use siphon_core::retry::EngineError;
-use siphon_core::state::DownloadState;
+use siphon_core::state::{DownloadState, InvalidTransition};
 
 use crate::db::{now_ms, Database, StoreError};
 use crate::models::DownloadRecord;
@@ -74,31 +76,86 @@ impl Database {
         })
     }
 
+    /// Writes a state without lifecycle checks (recovery and tests).
     pub fn update_download_state(
         &self,
         id: Uuid,
         state: DownloadState,
         error: Option<&EngineError>,
     ) -> Result<(), StoreError> {
-        let (kind, message) = match error {
-            Some(error) => (
-                Some(format!("{:?}", error.kind)),
-                Some(error.message.clone()),
-            ),
-            None => (None, None),
-        };
+        let (kind, message) = error_columns(error);
+        self.with_conn(|conn| write_state(conn, id, state, kind, message))
+    }
+
+    /// Moves a download to `next` only if the lifecycle allows it, checked and written under
+    /// one lock so concurrent commands cannot interleave. Returns the previous state.
+    pub fn transition_download_state(
+        &self,
+        id: Uuid,
+        next: DownloadState,
+        error: Option<&EngineError>,
+    ) -> Result<DownloadState, StoreError> {
+        let (kind, message) = error_columns(error);
+        self.with_conn(|conn| {
+            let current: Option<String> = conn
+                .query_row(
+                    "SELECT state FROM downloads WHERE id = ?1",
+                    [id.to_string()],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            let current = current.ok_or(StoreError::NotFound)?;
+            let current = DownloadState::from_str(&current)
+                .map_err(|error| StoreError::Invalid(error.to_string()))?;
+            if current != next && !current.can_transition_to(next) {
+                return Err(InvalidTransition {
+                    from: current,
+                    to: next,
+                }
+                .into());
+            }
+            write_state(conn, id, next, kind, message)?;
+            Ok(current)
+        })
+    }
+
+    /// Records when the first byte arrived; later calls keep the original time.
+    pub fn mark_started(&self, id: Uuid) -> Result<(), StoreError> {
+        self.with_conn(|conn| {
+            conn.execute(
+                "UPDATE downloads SET started_at = COALESCE(started_at, ?2) WHERE id = ?1",
+                params![id.to_string(), now_ms()],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn update_download_filename(&self, id: Uuid, filename: &str) -> Result<(), StoreError> {
         self.with_conn(|conn| {
             let changed = conn.execute(
-                "UPDATE downloads SET state = ?2, error_kind = ?3, error_message = ?4,
-                    completed_at = CASE WHEN ?2 IN ('completed', 'failed', 'cancelled') THEN ?5 ELSE completed_at END,
-                    updated_at = ?5
-                 WHERE id = ?1",
-                params![id.to_string(), state.as_str(), kind, message, now_ms()],
+                "UPDATE downloads SET filename = ?2, updated_at = ?3 WHERE id = ?1",
+                params![id.to_string(), filename, now_ms()],
             )?;
             if changed == 0 {
                 return Err(StoreError::NotFound);
             }
             Ok(())
+        })
+    }
+
+    /// Whether an unfinished download already owns `filename` in `dir`, even if its file
+    /// does not exist yet.
+    pub fn filename_reserved(&self, dir: &Path, filename: &str) -> Result<bool, StoreError> {
+        self.with_conn(|conn| {
+            Ok(conn
+                .query_row(
+                    "SELECT 1 FROM downloads WHERE dir = ?1 AND filename = ?2
+                       AND state NOT IN ('completed', 'cancelled') LIMIT 1",
+                    params![dir.to_string_lossy(), filename],
+                    |_| Ok(()),
+                )
+                .optional()?
+                .is_some())
         })
     }
 
@@ -200,6 +257,36 @@ impl Database {
             Ok(())
         })
     }
+}
+
+fn error_columns(error: Option<&EngineError>) -> (Option<String>, Option<String>) {
+    match error {
+        Some(error) => (
+            Some(format!("{:?}", error.kind)),
+            Some(error.message.clone()),
+        ),
+        None => (None, None),
+    }
+}
+
+fn write_state(
+    conn: &Connection,
+    id: Uuid,
+    state: DownloadState,
+    kind: Option<String>,
+    message: Option<String>,
+) -> Result<(), StoreError> {
+    let changed = conn.execute(
+        "UPDATE downloads SET state = ?2, error_kind = ?3, error_message = ?4,
+            completed_at = CASE WHEN ?2 IN ('completed', 'failed', 'cancelled') THEN ?5 ELSE NULL END,
+            updated_at = ?5
+         WHERE id = ?1",
+        params![id.to_string(), state.as_str(), kind, message, now_ms()],
+    )?;
+    if changed == 0 {
+        return Err(StoreError::NotFound);
+    }
+    Ok(())
 }
 
 fn map_download(row: &Row<'_>) -> rusqlite::Result<DownloadRecord> {

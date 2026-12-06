@@ -1,11 +1,18 @@
 import { useState } from "react";
 
+import { runAction } from "../../lib/actions";
 import { ipc } from "../../lib/ipc";
-import type { DownloadView } from "../../types";
+import type { DownloadState, DownloadView } from "../../types";
 import { ConfirmDialog } from "../modals/ConfirmDialog";
 import { Button } from "../ui/Button";
 
-const runningStates = new Set(["downloading", "probing", "retrying"]);
+const pausableStates = new Set<DownloadState>([
+  "queued",
+  "probing",
+  "downloading",
+  "retrying",
+  "awaitingUrl",
+]);
 
 function Icon({ path }: { path: string }) {
   return (
@@ -32,8 +39,10 @@ interface DownloadActionsProps {
 
 export function DownloadActions({ download, onUpdateUrl }: DownloadActionsProps) {
   const [confirmRestart, setConfirmRestart] = useState(false);
-  const canPause = runningStates.has(download.state);
-  const canResume = download.state === "paused" || download.state === "queued";
+  const canPause = pausableStates.has(download.state);
+  const canResume = download.state === "paused";
+  const act = (title: string, action: (id: string) => Promise<void>) => () =>
+    void runAction(title, () => action(download.id));
   const canUpdateUrl = download.state === "awaitingUrl";
   const canCancel =
     download.state !== "completed" &&
@@ -45,12 +54,12 @@ export function DownloadActions({ download, onUpdateUrl }: DownloadActionsProps)
   return (
     <div className="download-actions" onClick={(event) => event.stopPropagation()}>
       {canPause && (
-        <Button variant="icon" aria-label="Pausar" onClick={() => void ipc.pause(download.id)}>
+        <Button variant="icon" aria-label="Pausar" onClick={act("Não foi possível pausar", ipc.pause)}>
           <Icon path={ICONS.pause} />
         </Button>
       )}
       {canResume && (
-        <Button variant="icon" aria-label="Retomar" onClick={() => void ipc.resume(download.id)}>
+        <Button variant="icon" aria-label="Retomar" onClick={act("Não foi possível retomar", ipc.resume)}>
           <Icon path={ICONS.play} />
         </Button>
       )}
@@ -66,7 +75,7 @@ export function DownloadActions({ download, onUpdateUrl }: DownloadActionsProps)
       )}
       {isFailed && (
         <>
-          <Button variant="icon" aria-label="Tentar novamente" onClick={() => void ipc.retry(download.id)}>
+          <Button variant="icon" aria-label="Tentar novamente" onClick={act("Não foi possível tentar novamente", ipc.retry)}>
             <Icon path={ICONS.refresh} />
           </Button>
           <Button variant="icon" aria-label="Reiniciar download" onClick={() => setConfirmRestart(true)}>
@@ -76,16 +85,16 @@ export function DownloadActions({ download, onUpdateUrl }: DownloadActionsProps)
       )}
       {isDone && (
         <>
-          <Button variant="icon" aria-label="Abrir arquivo" onClick={() => void ipc.openFile(download.id)}>
+          <Button variant="icon" aria-label="Abrir arquivo" onClick={act("Não foi possível abrir o arquivo", ipc.openFile)}>
             <Icon path={ICONS.file} />
           </Button>
-          <Button variant="icon" aria-label="Abrir pasta" onClick={() => void ipc.reveal(download.id)}>
+          <Button variant="icon" aria-label="Abrir pasta" onClick={act("Não foi possível abrir a pasta", ipc.reveal)}>
             <Icon path={ICONS.folder} />
           </Button>
         </>
       )}
       {canCancel && (
-        <Button variant="icon" aria-label="Cancelar" onClick={() => void ipc.cancel(download.id)}>
+        <Button variant="icon" aria-label="Cancelar" onClick={act("Não foi possível cancelar", ipc.cancel)}>
           <Icon path={ICONS.cancel} />
         </Button>
       )}
@@ -97,7 +106,7 @@ export function DownloadActions({ download, onUpdateUrl }: DownloadActionsProps)
           destructive
           onCancel={() => setConfirmRestart(false)}
           onConfirm={() => {
-            void ipc.restart(download.id);
+            act("Não foi possível reiniciar", ipc.restart)();
             setConfirmRestart(false);
           }}
         />

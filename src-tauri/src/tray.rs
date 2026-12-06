@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::Manager;
@@ -8,6 +10,7 @@ const MENU_SHOW: &str = "show";
 const MENU_PAUSE_ALL: &str = "pause_all";
 const MENU_RESUME_ALL: &str = "resume_all";
 const MENU_QUIT: &str = "quit";
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(3);
 
 pub fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, MENU_SHOW, "Mostrar Siphon", true, None::<&str>)?;
@@ -30,7 +33,9 @@ pub fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                 if let Some(state) = app.try_state::<AppState>() {
                     let queue = state.queue.clone();
                     tauri::async_runtime::spawn(async move {
-                        let _ = queue.pause_all().await;
+                        if let Err(error) = queue.pause_all().await {
+                            eprintln!("siphon: pause all failed: {error}");
+                        }
                     });
                 }
             }
@@ -38,11 +43,22 @@ pub fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                 if let Some(state) = app.try_state::<AppState>() {
                     let queue = state.queue.clone();
                     tauri::async_runtime::spawn(async move {
-                        let _ = queue.resume_all().await;
+                        if let Err(error) = queue.resume_all().await {
+                            eprintln!("siphon: resume all failed: {error}");
+                        }
                     });
                 }
             }
-            MENU_QUIT => app.exit(0),
+            MENU_QUIT => {
+                // Pause running downloads first so their progress is saved, then quit.
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Some(state) = app.try_state::<AppState>() {
+                        state.queue.shutdown(SHUTDOWN_TIMEOUT).await;
+                    }
+                    app.exit(0);
+                });
+            }
             _ => {}
         });
 
