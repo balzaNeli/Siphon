@@ -5,6 +5,7 @@ import type {
   AddOptions,
   CategoryFilter,
   ChunkView,
+  DownloadState,
   DownloadView,
   StateEvent,
   StatusFilter,
@@ -34,6 +35,12 @@ export interface DownloadsState {
   selectNext: () => void;
   selectPrevious: () => void;
 }
+
+const TERMINAL_STATES = new Set<DownloadState>([
+  "completed",
+  "failed",
+  "cancelled",
+]);
 
 function matchesStatus(download: DownloadView, filter: StatusFilter): boolean {
   switch (filter) {
@@ -89,9 +96,14 @@ export const useDownloadsStore = create<DownloadsState>((set) => ({
         if (!existing) {
           continue;
         }
+        const state =
+          TERMINAL_STATES.has(existing.state) &&
+          !TERMINAL_STATES.has(telemetry.state)
+            ? existing.state
+            : telemetry.state;
         items[telemetry.id] = {
           ...existing,
-          state: telemetry.state,
+          state,
           downloadedBytes: telemetry.downloadedBytes,
           totalBytes: telemetry.totalBytes ?? existing.totalBytes,
           speedBps: telemetry.speedBps,

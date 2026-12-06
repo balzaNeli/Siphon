@@ -519,6 +519,10 @@ impl QueueManager {
                 let _ = self.db.update_download_progress(id, downloaded, now_ms());
             }
             EngineEvent::State(state) => {
+                self.aggregator
+                    .lock()
+                    .expect("aggregator poisoned")
+                    .set_state(id, state);
                 self.emit_state(id, state, None);
             }
             EngineEvent::Error(error) => {

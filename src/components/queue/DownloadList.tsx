@@ -7,7 +7,7 @@ import { UpdateUrlModal } from "../modals/UpdateUrlModal";
 import { DownloadRow } from "./DownloadRow";
 import { EmptyState } from "./EmptyState";
 
-const ROW_HEIGHT = 72;
+const ROW_HEIGHT = 80;
 
 export function DownloadList() {
   const parentRef = useRef<HTMLDivElement>(null);

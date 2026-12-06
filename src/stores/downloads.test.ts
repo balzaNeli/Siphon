@@ -83,6 +83,28 @@ it("replaces the queue from the backend list", () => {
   expect(useDownloadsStore.getState().order).toEqual(["x", "y"]);
 });
 
+it("does not resurrect a terminal download from stale telemetry", () => {
+  useDownloadsStore.setState({
+    items: { d1: downloadFixture({ state: "completed" }) },
+    order: ["d1"],
+  });
+  useDownloadsStore.getState().applyTelemetry({
+    downloads: [
+      {
+        id: "d1",
+        state: "downloading",
+        downloadedBytes: 1000,
+        totalBytes: 1000,
+        speedBps: 0,
+        etaSeconds: null,
+        activeConnections: 0,
+      },
+    ],
+    totals: { downBps: 0, upBps: 0, activeConnections: 0 },
+  });
+  expect(useDownloadsStore.getState().items["d1"]?.state).toBe("completed");
+});
+
 it("filters by status and search", () => {
   seedDownloads();
   useDownloadsStore.getState().setStatusFilter("active");

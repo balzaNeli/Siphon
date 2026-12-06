@@ -497,7 +497,7 @@ input {
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   gap: var(--space-lg);
-  height: 64px;
+  height: 72px;
   padding: var(--space-md) var(--space-lg);
   border: 1px solid var(--color-hairline);
   border-radius: var(--radius-md);

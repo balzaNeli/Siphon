@@ -94,16 +94,27 @@ impl TelemetryAggregator {
         self.samples.remove(&id);
     }
 
+    pub fn set_state(&mut self, id: DownloadId, state: DownloadState) {
+        if let Some(sample) = self.samples.get_mut(&id) {
+            sample.state = state;
+        }
+    }
+
     pub fn snapshot(&mut self, _now: Instant) -> TelemetryBatch {
         let mut downloads = Vec::with_capacity(self.samples.len());
         let mut totals = TelemetryTotals::default();
         for (id, sample) in &self.samples {
-            let speed_bps = sample.speed_ewma.max(0.0).round() as u64;
-            let eta_seconds = match (sample.total_bytes, speed_bps) {
-                (Some(total), speed) if speed > 0 => {
-                    Some(total.saturating_sub(sample.current_bytes).div_ceil(speed))
-                }
-                _ => None,
+            let (speed_bps, eta_seconds) = if sample.state == DownloadState::Downloading {
+                let speed = sample.speed_ewma.max(0.0).round() as u64;
+                let eta = match (sample.total_bytes, speed) {
+                    (Some(total), speed) if speed > 0 => {
+                        Some(total.saturating_sub(sample.current_bytes).div_ceil(speed))
+                    }
+                    _ => None,
+                };
+                (speed, eta)
+            } else {
+                (0, None)
             };
             if sample.state == DownloadState::Downloading {
                 totals.down_bps += speed_bps;
@@ -152,6 +163,27 @@ mod tests {
         assert_eq!(batch.downloads[0].eta_seconds, Some(1));
         assert_eq!(batch.totals.down_bps, 500);
         assert_eq!(batch.totals.active_connections, 2);
+    }
+
+    #[test]
+    fn state_changes_stop_reporting_stale_speed() {
+        let t0 = Instant::now();
+        let mut agg = TelemetryAggregator::new();
+        let id = Uuid::new_v4();
+        agg.update(id, DownloadState::Downloading, 0, Some(1000), 2, t0);
+        agg.update(
+            id,
+            DownloadState::Downloading,
+            500,
+            Some(1000),
+            2,
+            t0 + Duration::from_secs(1),
+        );
+        agg.set_state(id, DownloadState::Completed);
+        let batch = agg.snapshot(t0 + Duration::from_secs(1));
+        assert_eq!(batch.downloads[0].state, DownloadState::Completed);
+        assert_eq!(batch.downloads[0].speed_bps, 0);
+        assert_eq!(batch.totals.down_bps, 0);
     }
 
     #[test]
