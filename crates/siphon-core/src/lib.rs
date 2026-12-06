@@ -1,5 +1,6 @@
 //! Siphon download engine: protocol-agnostic core, decoupled from queue and storage.
 
+pub mod chunk;
 pub mod filename;
 pub mod retry;
 pub mod state;
