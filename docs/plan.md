@@ -1365,17 +1365,26 @@ it("updates the source url of an expired download", async () => {
   expect(ipc.updateUrl).toHaveBeenCalledWith("d1", "https://example.com/fresh?sig=1");
 });
 
-it("handles queue shortcuts outside inputs", async () => {
+it("handles queue shortcuts outside inputs", () => {
+  const mocks = mockIpc();
   seedDownloads(3); // d1, d2, d3; seleciona d1
   render(<App />);
-  fireEvent.keyDown(window, { key: "v", ctrlKey: true });
-  expect(await screen.findByLabelText("URL")).toBeInTheDocument();
   fireEvent.keyDown(window, { key: " " });
-  expect(ipc.pause).toHaveBeenCalledWith("d1");
-  fireEvent.keyDown(window, { key: "Delete" });
-  expect(screen.getByText("Remover download?")).toBeInTheDocument();
+  expect(mocks.pause).toHaveBeenCalledWith("d1");
   fireEvent.keyDown(window, { key: "ArrowDown" });
   expect(useDownloadsStore.getState().selectedId).toBe("d2");
+  fireEvent.keyDown(window, { key: "Delete" });
+  expect(screen.getByText("Remover download?")).toBeInTheDocument();
+});
+
+it("opens add url with ctrl+v and suspends shortcuts while the modal is open", () => {
+  const mocks = mockIpc();
+  seedDownloads(3);
+  render(<App />);
+  fireEvent.keyDown(window, { key: "v", ctrlKey: true });
+  expect(screen.getByLabelText("URL")).toBeInTheDocument();
+  fireEvent.keyDown(window, { key: " " });
+  expect(mocks.pause).not.toHaveBeenCalled();
 });
 ```
 
