@@ -624,7 +624,7 @@ async fn downloads_a_file_without_range_support() {
 
 #[tokio::test]
 async fn pause_stops_the_stream_and_returns_resume_state() {
-    // /slow?delay_ms=50; pause após o primeiro Progress; outcome.state == Paused; outcome.resume.unwrap().chunks não vazio; arquivo parcial < FILE.len()
+    // /slow?delay_ms=20; pause após o primeiro Progress; outcome.state == Paused; outcome.resume.unwrap().chunks não vazio; downloaded_bytes < FILE.len(); prefixo escrito == FILE[..downloaded]
 }
 ```
 

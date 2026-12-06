@@ -1,12 +1,14 @@
 #![allow(dead_code)]
 
 use std::sync::{Arc, LazyLock, Mutex};
+use std::time::Duration;
 
-use axum::body::Body;
-use axum::extract::State;
+use axum::body::{Body, Bytes};
+use axum::extract::{Query, State};
 use axum::http::{header, HeaderMap, Method, Response, StatusCode};
 use axum::routing::any;
 use axum::Router;
+use serde::Deserialize;
 use tokio::net::TcpListener;
 use url::Url;
 
@@ -37,6 +39,7 @@ impl TestServer {
             .route("/no-range", any(no_range))
             .route("/redirect", any(redirect))
             .route("/disposition", any(disposition))
+            .route("/slow", any(slow))
             .with_state(log.clone());
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -171,6 +174,64 @@ async fn redirect(State(log): State<Log>, method: Method, headers: HeaderMap) ->
         .header(header::LOCATION, "/file.bin")
         .body(Body::empty())
         .unwrap()
+}
+
+#[derive(Deserialize)]
+struct SlowParams {
+    delay_ms: Option<u64>,
+}
+
+async fn slow(
+    State(log): State<Log>,
+    method: Method,
+    headers: HeaderMap,
+    Query(params): Query<SlowParams>,
+) -> Response<Body> {
+    record(&log, &method, "/slow", &headers);
+    let range = parse_range(&headers);
+    let total = FILE.len() as u64;
+    let (start, end) = range.unwrap_or((0, total - 1));
+    let start = start.min(total - 1) as usize;
+    let end = end.min(total - 1) as usize;
+    let data = FILE[start..=end].to_vec();
+    let body_len = data.len();
+    let delay = Duration::from_millis(params.delay_ms.unwrap_or(50));
+
+    if method == Method::HEAD {
+        return Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_LENGTH, data.len().to_string())
+            .header(header::ACCEPT_RANGES, "bytes")
+            .body(Body::empty())
+            .unwrap();
+    }
+
+    let stream = futures_util::stream::unfold((data, 0usize), move |(data, offset)| async move {
+        if offset >= data.len() {
+            return None;
+        }
+        tokio::time::sleep(delay).await;
+        let end = (offset + 64 * 1024).min(data.len());
+        let chunk = Bytes::copy_from_slice(&data[offset..end]);
+        Some((Ok::<_, std::io::Error>(chunk), (data, end)))
+    });
+
+    let status = if range.is_some() {
+        StatusCode::PARTIAL_CONTENT
+    } else {
+        StatusCode::OK
+    };
+    let mut builder = Response::builder()
+        .status(status)
+        .header(header::CONTENT_LENGTH, body_len.to_string())
+        .header(header::ACCEPT_RANGES, "bytes");
+    if range.is_some() {
+        builder = builder.header(
+            header::CONTENT_RANGE,
+            format!("bytes {start}-{end}/{total}"),
+        );
+    }
+    builder.body(Body::from_stream(stream)).unwrap()
 }
 
 async fn disposition(State(log): State<Log>, method: Method, headers: HeaderMap) -> Response<Body> {

@@ -21,3 +21,5 @@ tempfile = "3"
 tokio = { version = "1", features = ["sync", "time"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
 axum = "0.8"
+futures-util = "0.3"
+async-trait = "0.1"
