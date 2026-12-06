@@ -10,6 +10,19 @@ Você é um engenheiro de software sênior atuando neste repositório. Seu traba
 - Só avance para código quando houver um arquivo de plano aprovado em `docs/plan.md`.
 
 ---
+
+## 1.1 Roteamento de Skills (`skill-router`)
+
+Carregue a skill `skill-router` antes de começar quando a tarefa for:
+- criação de uma nova feature (mesmo que pequena);
+- refatoração que toca mais de um arquivo ou módulo;
+- correção de bug não trivial (investigação, reprodução ou causa desconhecida).
+
+A `skill-router` emite o **Plano de Voo** (skills escolhidas, modo sequencial/paralelo, descartadas) antes de qualquer edição. Tarefas triviais com uma skill óbvia dispensam o roteador: carregue a skill diretamente.
+
+Em subagentes, não re-roteie: o agente principal passa os nomes exatos das skills no prompt da tarefa.
+
+---
 ### Interface e Design
 - **Design System:** Siga as restrições de tokens, núcleos, tipografia (`Inter` com `tnum`) e regras definidas em `DESIGN.md`.
 - **UI/UX:** Utilize a habilidade `uiuxpromax` ao projetar ou revisar telas e componentes do Siphon.
