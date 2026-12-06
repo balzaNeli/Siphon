@@ -2,3 +2,12 @@
 name = "siphon-core"
 version.workspace = true
 edition.workspace = true
+
+[dependencies]
+serde.workspace = true
+uuid.workspace = true
+url.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
