@@ -2,6 +2,7 @@
 
 pub mod chunk;
 pub mod filename;
+pub mod http;
 pub mod limiter;
 pub mod retry;
 pub mod scheduler;
