@@ -1,55 +1,102 @@
 # Siphon
 
-Gerenciador de downloads desktop para Windows e Linux, focado em velocidade, estabilidade e uma interface fluida — com tema obsidiana, tipografia `Inter` e telemetria tabular.
+[Leia em Português](README.pt-BR.md)
 
-## Recursos da v0.1
+Siphon is a desktop download manager for Windows and Linux built around a Rust transfer engine and a low-latency React interface. It targets the failure modes of traditional managers: stalled connections at the tail of a file, expiring signed URLs, lost progress and interfaces that degrade under concurrency.
 
-- Motor HTTP/HTTPS multi-conexão com chunks dinâmicos e **work-stealing**.
-- Pausa/retomada (inclusive após crash), troca de URL expirada sem perder o progresso e retries com backoff exponencial.
-- Fila com limites de downloads ativos e conexões, limitador de velocidade global.
-- Verificação opcional de hash SHA-256/MD5 ao concluir.
-- Clipboard monitorado, categorização por extensão e nomes de arquivo sanitizados.
-- Bandeja do sistema: fechar a janela mantém downloads e captura ativos.
-- Interface com fila virtualizada, inspector com mapa de chunks, atalhos de teclado e telemetria em tempo real.
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![Rust](https://img.shields.io/badge/rust-stable-orange.svg)](https://www.rust-lang.org/)
+[![Tauri 2](https://img.shields.io/badge/tauri-2-24C8DB.svg)](https://tauri.app/)
+[![React 19](https://img.shields.io/badge/react-19-61DAFB.svg)](https://react.dev/)
 
-Torrents, captura de streams (`yt-dlp`/FFmpeg) e renomeação por IA ficam para a v0.2.
+## Overview & Key Capabilities
 
-## Stack
+- **Multi-connection HTTP/HTTPS engine** written in Rust with dynamic chunk work-stealing: idle connections split and take over the slowest remaining ranges instead of waiting for a straggler.
+- **Resilient resume** validated with `ETag` / `Last-Modified` and `If-Range`, so a changed resource is rejected instead of being stitched into a corrupted file.
+- **Expired URL recovery**: replace the source URL and keep every downloaded chunk.
+- **Integrity verification** with SHA-256 / MD5 on completion.
+- **Clipboard monitoring** that offers the detected URL instead of downloading it silently.
+- **System tray**: closing the window keeps the engine and the clipboard watcher running.
+- **Low-latency dark interface** with batched telemetry (5-10 Hz), virtualized queue, per-connection chunk map and an inspector drawer.
 
-- **Backend:** Rust (tokio, reqwest/rustls, rusqlite) + Tauri 2.
-- **Frontend:** React 19, TypeScript strict, Vite, zustand, TanStack Virtual.
-- **Design system:** [`DESIGN.md`](DESIGN.md).
+## Architecture
 
-## Desenvolvimento
+```
++------------------------------------------------------------------+
+|  React 19 + TypeScript + Vite (src/)                              |
+|  zustand stores - TanStack Virtual - DESIGN.md tokens             |
++--------------------------------+---------------------------------+
+                                 | Tauri commands + batched events
++--------------------------------v---------------------------------+
+|  src-tauri: Tauri 2 shell, IPC, system tray, clipboard watcher    |
++--------------------------------+---------------------------------+
++--------------------------------v---------------------------------+
+|  siphon-queue: scheduling, concurrency, telemetry, hashing        |
++--------------------------------+---------------------------------+
++--------------------------------v---------------------------------+
+|  siphon-core: DownloadEngine trait, HTTP engine, chunk scheduler |
++--------------------------------+---------------------------------+
++--------------------------------v---------------------------------+
+|  siphon-store: SQLite (WAL), downloads, chunks, settings          |
++------------------------------------------------------------------+
+```
 
-Pré-requisitos: Node 22+, Rust stable e, no Windows, WebView2 / MSVC Build Tools; no Linux, WebKitGTK 4.1.
+`siphon-core` knows nothing about Tauri, SQLite or the queue. It exposes the `DownloadEngine` contract so a v0.2 torrent or media engine can plug in without refactoring the stack. `siphon-queue` owns orchestration and persistence, `siphon-store` owns the SQLite schema, and `src-tauri` is a thin shell over them.
+
+## Prerequisites & Getting Started
+
+### Prerequisites
+
+- Rust stable toolchain (MSVC target on Windows)
+- Node.js 22+
+- Windows 10+: WebView2 and MSVC Build Tools
+- Linux (Ubuntu 22.04+): `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `patchelf`, `build-essential`
+
+### Install and run
 
 ```bash
 npm install
 npm run tauri dev
 ```
 
-## Testes e verificação
+### Tests
 
 ```bash
-npm test
-npm run typecheck
-npm run lint
 cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
-cargo fmt --check
+npm test
 ```
 
-## Build
+### Production build
 
 ```bash
-npm run tauri:build
+npm run tauri build
 ```
 
-- Windows: instalador NSIS (`src-tauri/target/release/bundle/nsis/`).
-- Linux: AppImage e `.deb` (`src-tauri/target/release/bundle/`).
+Artifacts: NSIS installer on Windows, AppImage and `.deb` on Linux.
 
-## Documentação
+## Roadmap
 
-- [`docs/spec.md`](docs/spec.md) — especificação aprovada da v0.1.
-- [`docs/plan.md`](docs/plan.md) — plano de implementação task a task.
+### v0.1 (current)
+
+- Multi-connection HTTP/HTTPS engine with work-stealing
+- Resume, retries and expired URL replacement
+- Hash verification, queue persistence and system tray
+- React interface with inspector and batched telemetry
+
+### v0.2+
+
+- BitTorrent / Magnet support on the same engine contract
+- Stream and video capture through yt-dlp / FFmpeg
+- AI-assisted categorization and filename cleanup
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, architecture rules and the pull request flow. This project follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## Security
+
+Do not open public issues for vulnerabilities. See [SECURITY.md](SECURITY.md) for private reporting channels and scope.
+
+## License
+
+[Apache-2.0](LICENSE). Copyright 2026 Cauã Balzaneli.
