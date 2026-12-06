@@ -29,6 +29,14 @@ it("renders the four shell regions", async () => {
   await waitFor(() => expect(mocks.listDownloads).toHaveBeenCalled());
 });
 
+it("opens settings from the toolbar", async () => {
+  render(<App />);
+  await userEvent.click(screen.getByRole("button", { name: "Configurações" }));
+  expect(
+    await screen.findByRole("dialog", { name: "Configurações" }),
+  ).toBeInTheDocument();
+});
+
 it("offers to add a clipboard url", async () => {
   render(<App />);
   await waitFor(() => expect(mocks.onClipboardUrl).toHaveBeenCalled());

@@ -37,16 +37,18 @@ impl SpeedLimiter {
         }
     }
 
-    pub async fn acquire(&self, bytes: u64) {
-        if bytes == 0 {
-            return;
+    pub async fn acquire(&self, mut bytes: u64) {
+        enum Outcome {
+            Consumed(u64),
+            Wait(Duration),
         }
-        loop {
+
+        while bytes > 0 {
             let notified = self.inner.notify.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
 
-            let wait = {
+            let outcome = {
                 let mut bucket = self.inner.bucket.lock().expect("speed limiter poisoned");
                 let Some(limit) = bucket.limit else {
                     return;
@@ -56,17 +58,25 @@ impl SpeedLimiter {
                 bucket.last_refill = now;
                 bucket.tokens =
                     (bucket.tokens + elapsed.as_secs_f64() * limit as f64).min(limit as f64);
-                if bucket.tokens >= bytes as f64 {
-                    bucket.tokens -= bytes as f64;
-                    return;
+                // Never ask for more than one second of bandwidth at a time.
+                let want = bytes.min(limit);
+                if bucket.tokens >= want as f64 {
+                    bucket.tokens -= want as f64;
+                    Outcome::Consumed(want)
+                } else {
+                    let missing = want as f64 - bucket.tokens;
+                    Outcome::Wait(Duration::from_secs_f64(missing / limit as f64))
                 }
-                let missing = bytes as f64 - bucket.tokens;
-                Duration::from_secs_f64(missing / limit as f64)
             };
 
-            tokio::select! {
-                _ = tokio::time::sleep(wait) => {}
-                _ = &mut notified => {}
+            match outcome {
+                Outcome::Consumed(want) => bytes -= want,
+                Outcome::Wait(wait) => {
+                    tokio::select! {
+                        _ = tokio::time::sleep(wait) => {}
+                        _ = &mut notified => {}
+                    }
+                }
             }
         }
     }
@@ -107,6 +117,16 @@ mod tests {
         let start = tokio::time::Instant::now();
         limiter.acquire(500).await;
         assert_eq!(start.elapsed(), Duration::from_millis(500));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn acquires_more_than_the_bucket_capacity() {
+        let limiter = SpeedLimiter::new(Some(1000));
+        let start = tokio::time::Instant::now();
+        let result = tokio::time::timeout(Duration::from_secs(5), limiter.acquire(2500)).await;
+        assert!(result.is_ok(), "acquire travou com bytes > limite");
+        // 2500 B a 1000 B/s = 2,5 s; o burst inicial de 1 s desconta 1000 B → 1,5 s.
+        assert_eq!(start.elapsed(), Duration::from_millis(1500));
     }
 
     #[tokio::test(start_paused = true)]

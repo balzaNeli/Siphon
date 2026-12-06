@@ -71,6 +71,7 @@ export function mockIpc() {
     resume: vi.spyOn(ipc, "resume").mockResolvedValue(undefined),
     cancel: vi.spyOn(ipc, "cancel").mockResolvedValue(undefined),
     retry: vi.spyOn(ipc, "retry").mockResolvedValue(undefined),
+    restart: vi.spyOn(ipc, "restart").mockResolvedValue(undefined),
     updateUrl: vi.spyOn(ipc, "updateUrl").mockResolvedValue(undefined),
     remove: vi.spyOn(ipc, "remove").mockResolvedValue(undefined),
     openFile: vi.spyOn(ipc, "openFile").mockResolvedValue(undefined),

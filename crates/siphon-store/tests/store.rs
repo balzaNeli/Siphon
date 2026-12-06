@@ -75,6 +75,24 @@ fn download_roundtrip_and_chunk_cascade() {
 }
 
 #[test]
+fn reset_download_clears_progress_and_chunks() {
+    let db = Database::open_in_memory().unwrap();
+    let record = sample_download();
+    db.insert_download(&record).unwrap();
+    db.update_download_state(record.id, DownloadState::Failed, None)
+        .unwrap();
+    db.update_download_progress(record.id, 900, 2).unwrap();
+    db.replace_chunks(record.id, &[chunk(0), chunk(1)]).unwrap();
+
+    db.reset_download(record.id).unwrap();
+
+    let record = db.get_download(record.id).unwrap().unwrap();
+    assert_eq!(record.state, DownloadState::Queued);
+    assert_eq!(record.downloaded_bytes, 0);
+    assert!(db.list_chunks(record.id).unwrap().is_empty());
+}
+
+#[test]
 fn settings_have_defaults_and_persist() {
     let db = Database::open_in_memory().unwrap();
     let mut settings: Settings = db.get_settings().unwrap();

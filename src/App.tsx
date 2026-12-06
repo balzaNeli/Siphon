@@ -7,6 +7,7 @@ import { TitleBar } from "./components/layout/TitleBar";
 import { Toolbar } from "./components/layout/Toolbar";
 import { AddUrlModal } from "./components/modals/AddUrlModal";
 import { ConfirmDialog } from "./components/modals/ConfirmDialog";
+import { SettingsModal } from "./components/modals/SettingsModal";
 import { DownloadList } from "./components/queue/DownloadList";
 import { ToastViewport } from "./components/ui/Toast";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
@@ -17,6 +18,7 @@ import { useToastsStore } from "./stores/toasts";
 
 export function App() {
   const [addUrlOpen, setAddUrlOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [deleteFile, setDeleteFile] = useState(false);
 
@@ -57,13 +59,16 @@ export function App() {
   useKeyboardShortcuts({
     onAddUrl: () => setAddUrlOpen(true),
     onDelete: setDeleteId,
-    enabled: !addUrlOpen && !deleteId,
+    enabled: !addUrlOpen && !deleteId && !settingsOpen,
   });
 
   return (
     <div className="app-shell">
       <TitleBar />
-      <Toolbar onAddUrl={() => setAddUrlOpen(true)} />
+      <Toolbar
+        onAddUrl={() => setAddUrlOpen(true)}
+        onOpenSettings={() => setSettingsOpen(true)}
+      />
       <div className="app-body">
         <Sidebar />
         <main className="queue-canvas" data-testid="queue-canvas">
@@ -75,6 +80,8 @@ export function App() {
 
       {addUrlOpen && <AddUrlModal open onClose={() => setAddUrlOpen(false)} />}
 
+      <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+
       {deleteId && (
         <ConfirmDialog
           title="Remover download?"
@@ -83,6 +90,7 @@ export function App() {
           onCancel={() => setDeleteId(null)}
           onConfirm={() => {
             void ipc.remove(deleteId, deleteFile);
+            useDownloadsStore.getState().removeDownload(deleteId);
             setDeleteId(null);
             setDeleteFile(false);
           }}

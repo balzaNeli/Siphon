@@ -58,6 +58,16 @@ impl HttpDownloadEngine {
         self.limiter = limiter;
         self
     }
+
+    pub fn with_connections(mut self, connections: u16) -> Self {
+        self.connections = connections.max(1);
+        self
+    }
+
+    pub fn with_min_chunk(mut self, min_chunk: u64) -> Self {
+        self.min_chunk = min_chunk.max(1);
+        self
+    }
 }
 
 #[async_trait]
@@ -202,6 +212,9 @@ async fn run_single_stream(
         let mut request = client.get(current_url.clone());
         if downloaded > 0 {
             request = request.header(RANGE, format!("bytes={downloaded}-"));
+            if let Some(validator) = probed.etag.clone().or_else(|| probed.last_modified.clone()) {
+                request = request.header(IF_RANGE, validator);
+            }
         }
         let mut response = match request.send().await {
             Ok(response) => response,
@@ -217,7 +230,15 @@ async fn run_single_stream(
         let status = response.status();
         if matches!(status.as_u16(), 401 | 403 | 410) {
             listener(EngineEvent::State(DownloadState::AwaitingUrl));
-            match await_new_url(&client, &mut control, total, &listener).await? {
+            match await_new_url(
+                &client,
+                &mut control,
+                total,
+                probed.etag.as_deref(),
+                &listener,
+            )
+            .await?
+            {
                 Some(url) => {
                     current_url = url;
                     continue 'request;
@@ -343,6 +364,7 @@ async fn await_new_url(
     client: &reqwest::Client,
     control: &mut watch::Receiver<Option<DownloadControl>>,
     total: Option<u64>,
+    expected_etag: Option<&str>,
     listener: &ProgressListener,
 ) -> Result<Option<Url>, EngineError> {
     loop {
@@ -352,8 +374,8 @@ async fn await_new_url(
         let action = control.borrow_and_update().clone();
         match action {
             Some(DownloadControl::UpdateUrl(url)) => {
+                let probed = probe(client, &url).await?;
                 if let Some(total) = total {
-                    let probed = probe(client, &url).await?;
                     if probed.total_bytes != Some(total) {
                         return Err(EngineError::new(
                             ErrorKind::ResourceChanged,
@@ -361,12 +383,25 @@ async fn await_new_url(
                         ));
                     }
                 }
+                if !validators_compatible(expected_etag, probed.etag.as_deref()) {
+                    return Err(EngineError::new(
+                        ErrorKind::ResourceChanged,
+                        "resource changed at the new url",
+                    ));
+                }
                 listener(EngineEvent::State(DownloadState::Downloading));
                 return Ok(Some(url));
             }
             Some(DownloadControl::Pause | DownloadControl::Cancel) => return Ok(None),
             _ => {}
         }
+    }
+}
+
+fn validators_compatible(old: Option<&str>, new: Option<&str>) -> bool {
+    match (old, new) {
+        (Some(old), Some(new)) => old == new,
+        _ => true,
     }
 }
 
@@ -819,4 +854,17 @@ fn network_error(error: reqwest::Error) -> EngineError {
         ErrorKind::Network
     };
     EngineError::new(kind, error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validators_compatible;
+
+    #[test]
+    fn validators_must_match_when_both_exist() {
+        assert!(validators_compatible(Some("\"v1\""), Some("\"v1\"")));
+        assert!(!validators_compatible(Some("\"v1\""), Some("\"v2\"")));
+        assert!(validators_compatible(None, Some("\"v2\"")));
+        assert!(validators_compatible(Some("\"v1\""), None));
+    }
 }

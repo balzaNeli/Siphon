@@ -1,5 +1,12 @@
+import { afterEach, vi } from "vitest";
+
 import { useDownloadsStore, visibleDownloads } from "./downloads";
+import { mockIpc } from "../test/ipc-mock";
 import type { DownloadView, TelemetryBatch } from "../types";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 function downloadFixture(overrides: Partial<DownloadView> = {}): DownloadView {
   return {
@@ -57,6 +64,15 @@ it("merges telemetry into the downloads store", () => {
 
   expect(useDownloadsStore.getState().items["d1"]?.downloadedBytes).toBe(500);
   expect(useDownloadsStore.getState().totals.downBps).toBe(250);
+});
+
+it("upserts added downloads and removes them", async () => {
+  const mocks = mockIpc();
+  await useDownloadsStore.getState().addDownload("https://example.com/x.zip");
+  expect(useDownloadsStore.getState().items["d1"]).toBeDefined();
+  useDownloadsStore.getState().removeDownload("d1");
+  expect(useDownloadsStore.getState().items["d1"]).toBeUndefined();
+  expect(mocks.addDownload).toHaveBeenCalledWith("https://example.com/x.zip");
 });
 
 it("replaces the queue from the backend list", () => {

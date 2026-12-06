@@ -68,12 +68,20 @@ pub async fn download_retry(state: State<'_, AppState>, id: String) -> CommandRe
 }
 
 #[tauri::command]
+pub async fn download_restart(state: State<'_, AppState>, id: String) -> CommandResult<()> {
+    state.queue.restart(parse_id(&id)?).await.map_err(message)
+}
+
+#[tauri::command]
 pub async fn download_update_url(
     state: State<'_, AppState>,
     id: String,
     url: String,
 ) -> CommandResult<()> {
     let url = Url::parse(&url).map_err(message)?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err("Use uma URL http ou https".to_string());
+    }
     state
         .queue
         .update_url(parse_id(&id)?, url)

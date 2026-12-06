@@ -5,6 +5,7 @@ import {
   formatSpeed,
   progressPercent,
 } from "../../lib/format";
+import { useDownloadsStore } from "../../stores/downloads";
 import type { DownloadState, DownloadView } from "../../types";
 import { DownloadActions } from "./DownloadActions";
 
@@ -29,12 +30,14 @@ interface DownloadRowProps {
 
 export function DownloadRow({ download, selected = false, onUpdateUrl }: DownloadRowProps) {
   const percent = progressPercent(download.downloadedBytes, download.totalBytes);
+  const select = useDownloadsStore((state) => state.select);
 
   return (
     <article
       className={`download-row${selected ? " download-row--selected" : ""}`}
       data-testid="download-row"
       aria-selected={selected}
+      onClick={() => select(download.id)}
     >
       <div className="download-row__main">
         <div className="download-row__title">

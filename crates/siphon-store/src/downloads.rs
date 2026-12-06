@@ -171,6 +171,29 @@ impl Database {
         })
     }
 
+    /// Clears progress and chunks so the download can start over from zero.
+    pub fn reset_download(&self, id: Uuid) -> Result<(), StoreError> {
+        self.with_conn_mut(|conn| {
+            let tx = conn.transaction()?;
+            tx.execute(
+                "DELETE FROM chunks WHERE download_id = ?1",
+                [id.to_string()],
+            )?;
+            let changed = tx.execute(
+                "UPDATE downloads SET downloaded_bytes = 0, state = 'queued',
+                    error_kind = NULL, error_message = NULL, hash_status = 'none',
+                    computed_hash = NULL, completed_at = NULL, updated_at = ?2
+                 WHERE id = ?1",
+                params![id.to_string(), now_ms()],
+            )?;
+            if changed == 0 {
+                return Err(StoreError::NotFound);
+            }
+            tx.commit()?;
+            Ok(())
+        })
+    }
+
     pub fn delete_download(&self, id: Uuid) -> Result<(), StoreError> {
         self.with_conn(|conn| {
             conn.execute("DELETE FROM downloads WHERE id = ?1", [id.to_string()])?;

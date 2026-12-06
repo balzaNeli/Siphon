@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 
-import { ipc } from "../../lib/ipc";
+import { useDownloadsStore } from "../../stores/downloads";
 import type { AddOptions } from "../../types";
 import { Button } from "../ui/Button";
 import { Modal } from "../ui/Modal";
@@ -45,9 +45,9 @@ export function AddUrlModal({ open, onClose }: AddUrlModalProps) {
     }
     try {
       if (Object.keys(options).length > 0) {
-        await ipc.addDownload(url, options);
+        await useDownloadsStore.getState().addDownload(url, options);
       } else {
-        await ipc.addDownload(url);
+        await useDownloadsStore.getState().addDownload(url);
       }
       onClose();
     } catch (failure) {

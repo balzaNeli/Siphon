@@ -1,7 +1,9 @@
 use std::time::Duration;
 
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use url::Url;
+
+use crate::state::AppState;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
 
@@ -45,6 +47,19 @@ pub fn spawn_clipboard_watcher(app: AppHandle) {
         let mut watcher = ClipboardWatcher::default();
         loop {
             std::thread::sleep(POLL_INTERVAL);
+            let monitoring = app
+                .try_state::<AppState>()
+                .map(|state| {
+                    state
+                        .db
+                        .get_settings()
+                        .map(|settings| settings.clipboard_monitoring)
+                        .unwrap_or(true)
+                })
+                .unwrap_or(true);
+            if !monitoring {
+                continue;
+            }
             if let Ok(text) = clipboard.get_text() {
                 if let Some(url) = watcher.poll(&text) {
                     let _ = app.emit("clipboard:url", url.to_string());

@@ -43,6 +43,7 @@ pub fn classify_status(status: u16) -> ErrorKind {
     match status {
         401 | 403 | 410 => ErrorKind::AuthExpired,
         404 => ErrorKind::NotFound,
+        416 => ErrorKind::ResourceChanged,
         408 => ErrorKind::Timeout,
         500..=599 => ErrorKind::Server,
         _ => ErrorKind::Network,
@@ -94,6 +95,7 @@ mod tests {
         assert_eq!(classify_status(404), ErrorKind::NotFound);
         assert_eq!(classify_status(503), ErrorKind::Server);
         assert_eq!(classify_status(408), ErrorKind::Timeout);
+        assert_eq!(classify_status(416), ErrorKind::ResourceChanged);
     }
 
     #[test]

@@ -26,7 +26,10 @@ pub fn run() {
             let settings = db.get_settings()?;
             let limiter = Arc::new(SpeedLimiter::new(settings.global_speed_limit));
             let engine = Arc::new(
-                HttpDownloadEngine::new(reqwest::Client::new()).with_limiter(limiter.clone()),
+                HttpDownloadEngine::new(reqwest::Client::new())
+                    .with_connections(settings.connections_per_download)
+                    .with_min_chunk(1024 * 1024)
+                    .with_limiter(limiter.clone()),
             );
             let config = QueueConfig {
                 max_active_downloads: settings.max_active_downloads,
@@ -54,6 +57,7 @@ pub fn run() {
             commands::download_resume,
             commands::download_cancel,
             commands::download_retry,
+            commands::download_restart,
             commands::download_update_url,
             commands::download_remove,
             commands::download_pause_all,

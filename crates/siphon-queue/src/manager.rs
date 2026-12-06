@@ -4,13 +4,15 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
-use siphon_core::engine::{DownloadControlHandle, DownloadEngine, EngineEvent, ProgressListener};
+use siphon_core::engine::{
+    DownloadControlHandle, DownloadEngine, DownloadOutcome, EngineEvent, ProgressListener,
+};
 use siphon_core::filename::unique_filename;
 use siphon_core::hash::{hash_file, HashAlgorithm};
 use siphon_core::limiter::SpeedLimiter;
 use siphon_core::retry::{EngineError, ErrorKind};
 use siphon_core::state::DownloadState;
-use siphon_core::types::{Chunk, DownloadId, DownloadSpec, DownloadTask, ResumeState};
+use siphon_core::types::{Chunk, DownloadId, DownloadSpec, DownloadTask, EngineStats, ResumeState};
 use siphon_store::db::{Database, StoreError};
 use siphon_store::models::{ChunkRecord, ChunkStatus, DownloadRecord, Settings, SettingsPatch};
 use tokio::sync::{broadcast, Notify, OwnedSemaphorePermit, Semaphore};
@@ -248,6 +250,23 @@ impl QueueManager {
         Ok(())
     }
 
+    /// Clears a failed download's progress and chunks so it can start over from zero.
+    pub async fn restart(&self, id: DownloadId) -> Result<(), QueueError> {
+        let control = self
+            .active
+            .lock()
+            .expect("active poisoned")
+            .get(&id)
+            .cloned();
+        if let Some(control) = control {
+            control.cancel();
+            return Ok(());
+        }
+        self.db.reset_download(id)?;
+        self.dispatch.notify_one();
+        Ok(())
+    }
+
     pub async fn update_url(&self, id: DownloadId, url: Url) -> Result<(), QueueError> {
         self.db.update_download_url(id, url.as_str())?;
         let control = self
@@ -422,6 +441,27 @@ impl QueueManager {
             connections: record.connections,
         };
         let resume = self.resume_state(&record)?;
+        if let Some(state) = &resume {
+            let completed: u64 = state
+                .chunks
+                .iter()
+                .filter(|chunk| chunk.downloaded >= chunk.end.saturating_sub(chunk.start))
+                .map(|chunk| chunk.end - chunk.start)
+                .sum();
+            if completed >= state.total_bytes {
+                return self
+                    .handle_outcome(
+                        id,
+                        DownloadOutcome {
+                            downloaded_bytes: completed,
+                            state: DownloadState::Completed,
+                            resume: None,
+                            stats: EngineStats::default(),
+                        },
+                    )
+                    .await;
+            }
+        }
         let total = record.size_bytes;
 
         let listener: ProgressListener = {
@@ -490,16 +530,21 @@ impl QueueManager {
     async fn handle_outcome(
         self: &Arc<Self>,
         id: DownloadId,
-        outcome: siphon_core::engine::DownloadOutcome,
+        outcome: DownloadOutcome,
     ) -> Result<(), QueueError> {
         match outcome.state {
             DownloadState::Completed => {
                 self.db
                     .update_download_progress(id, outcome.downloaded_bytes, now_ms())?;
-                if self.config.verify_hash_by_default {
+                let record = self.db.get_download(id)?.ok_or(QueueError::NotFound)?;
+                let verify_by_default = self
+                    .db
+                    .get_settings()
+                    .map(|settings| settings.verify_hash_by_default)
+                    .unwrap_or(self.config.verify_hash_by_default);
+                if verify_by_default || record.expected_hash.is_some() {
                     self.db
                         .update_download_state(id, DownloadState::Verifying, None)?;
-                    let record = self.db.get_download(id)?.ok_or(QueueError::NotFound)?;
                     let algorithm = record
                         .hash_algo
                         .as_deref()
@@ -516,6 +561,16 @@ impl QueueManager {
                         _ => "verified",
                     };
                     self.db.set_hash_result(id, Some(&computed), status)?;
+                    if status == "mismatch" {
+                        let error = EngineError::new(
+                            ErrorKind::ResourceChanged,
+                            "hash doesn't match the expected value",
+                        );
+                        self.db
+                            .update_download_state(id, DownloadState::Failed, Some(&error))?;
+                        self.emit_state(id, DownloadState::Failed, Some(error.message));
+                        return Ok(());
+                    }
                 }
                 self.db
                     .update_download_state(id, DownloadState::Completed, None)?;
@@ -542,6 +597,10 @@ impl QueueManager {
     fn resume_state(&self, record: &DownloadRecord) -> Result<Option<ResumeState>, QueueError> {
         let chunks = self.db.list_chunks(record.id)?;
         if chunks.is_empty() {
+            return Ok(None);
+        }
+        if !record.dir.join(&record.filename).exists() {
+            self.db.replace_chunks(record.id, &[])?;
             return Ok(None);
         }
         let total_bytes = record

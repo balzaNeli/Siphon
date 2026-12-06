@@ -7,9 +7,10 @@ import { Button } from "../ui/Button";
 
 interface ToolbarProps {
   onAddUrl: () => void;
+  onOpenSettings: () => void;
 }
 
-export function Toolbar({ onAddUrl }: ToolbarProps) {
+export function Toolbar({ onAddUrl, onOpenSettings }: ToolbarProps) {
   const search = useDownloadsStore((state) => state.search);
   const setSearch = useDownloadsStore((state) => state.setSearch);
   const [quickUrl, setQuickUrl] = useState("");
@@ -19,7 +20,7 @@ export function Toolbar({ onAddUrl }: ToolbarProps) {
       return;
     }
     try {
-      await ipc.addDownload(quickUrl);
+      await useDownloadsStore.getState().addDownload(quickUrl);
       setQuickUrl("");
     } catch (error) {
       useToastsStore.getState().push({
@@ -40,6 +41,9 @@ export function Toolbar({ onAddUrl }: ToolbarProps) {
       </Button>
       <Button variant="secondary" onClick={() => void ipc.resumeAll()}>
         Retomar todos
+      </Button>
+      <Button variant="ghost" onClick={onOpenSettings}>
+        Configurações
       </Button>
       <input
         className="input toolbar__quick"

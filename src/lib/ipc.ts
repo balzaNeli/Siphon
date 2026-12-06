@@ -19,6 +19,7 @@ export const ipc = {
   resume: (id: string) => invoke<void>("download_resume", { id }),
   cancel: (id: string) => invoke<void>("download_cancel", { id }),
   retry: (id: string) => invoke<void>("download_retry", { id }),
+  restart: (id: string) => invoke<void>("download_restart", { id }),
   updateUrl: (id: string, url: string) =>
     invoke<void>("download_update_url", { id, url }),
   remove: (id: string, deleteFile: boolean) =>

@@ -1,6 +1,8 @@
 import { create } from "zustand";
 
+import { ipc } from "../lib/ipc";
 import type {
+  AddOptions,
   CategoryFilter,
   ChunkView,
   DownloadView,
@@ -22,6 +24,8 @@ export interface DownloadsState {
   applyTelemetry: (batch: TelemetryBatch) => void;
   applyStateChange: (event: StateEvent) => void;
   replaceDownloads: (downloads: DownloadView[]) => void;
+  addDownload: (url: string, options?: AddOptions) => Promise<DownloadView>;
+  removeDownload: (id: string) => void;
   setChunks: (id: string, chunks: ChunkView[]) => void;
   setStatusFilter: (filter: StatusFilter) => void;
   setCategoryFilter: (filter: CategoryFilter) => void;
@@ -114,6 +118,28 @@ export const useDownloadsStore = create<DownloadsState>((set) => ({
       items: Object.fromEntries(downloads.map((download) => [download.id, download])),
       order: downloads.map((download) => download.id),
     })),
+
+  addDownload: async (url, options) => {
+    const view = options
+      ? await ipc.addDownload(url, options)
+      : await ipc.addDownload(url);
+    set((state) => ({
+      items: { ...state.items, [view.id]: view },
+      order: state.order.includes(view.id) ? state.order : [view.id, ...state.order],
+    }));
+    return view;
+  },
+
+  removeDownload: (id) =>
+    set((state) => {
+      const items = { ...state.items };
+      delete items[id];
+      return {
+        items,
+        order: state.order.filter((candidate) => candidate !== id),
+        selectedId: state.selectedId === id ? null : state.selectedId,
+      };
+    }),
 
   setChunks: (id, chunks) =>
     set((state) => ({ chunksById: { ...state.chunksById, [id]: chunks } })),
