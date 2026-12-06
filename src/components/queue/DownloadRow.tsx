@@ -6,6 +6,7 @@ import {
   formatSpeed,
   progressPercent,
 } from "../../lib/format";
+import { PROTOCOL_BADGES } from "../../lib/sources";
 import { useDownloadsStore } from "../../stores/downloads";
 import type { ChunkView, DownloadState, DownloadView } from "../../types";
 import { ChunkMap } from "./ChunkMap";
@@ -52,7 +53,8 @@ export function DownloadRow({ download, selected = false, onUpdateUrl }: Downloa
   const select = useDownloadsStore((state) => state.select);
   const chunks =
     useDownloadsStore((state) => state.chunksById[download.id]) ?? EMPTY_CHUNKS;
-  useChunks(download.id, download.state);
+  const isHttp = download.protocol === "http";
+  useChunks(download.id, download.state, isHttp);
 
   const percent = progressPercent(download.downloadedBytes, download.totalBytes);
 
@@ -68,7 +70,9 @@ export function DownloadRow({ download, selected = false, onUpdateUrl }: Downloa
           <span className="download-row__filename" title={download.filename}>
             {download.filename}
           </span>
-          <span className="protocol-badge">HTTP</span>
+          <span className={`protocol-badge protocol-badge--${download.protocol}`}>
+            {PROTOCOL_BADGES[download.protocol]}
+          </span>
           <span className={`state-badge state-badge--${STATE_TONES[download.state]}`}>
             {STATE_LABELS[download.state]}
           </span>
@@ -81,11 +85,16 @@ export function DownloadRow({ download, selected = false, onUpdateUrl }: Downloa
           </span>
           <span>{formatPercent(download.downloadedBytes, download.totalBytes)}</span>
         </div>
+        {download.errorMessage && (
+          <p className="download-row__error" title={download.errorMessage}>
+            {download.errorMessage}
+          </p>
+        )}
         <div className="download-row__bars">
           <div className="progress-track" aria-hidden="true">
             <div className="progress-fill" style={{ width: `${percent}%` }} />
           </div>
-          <ChunkMap chunks={chunks} className="chunk-map--row" />
+          {isHttp && <ChunkMap chunks={chunks} className="chunk-map--row" />}
         </div>
       </div>
       <div className="download-row__stats telemetry">

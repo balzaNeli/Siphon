@@ -9,6 +9,7 @@ import type {
   SettingsPatch,
   StateEvent,
   TelemetryBatch,
+  ToolStatus,
 } from "../types";
 
 export const ipc = {
@@ -29,6 +30,7 @@ export const ipc = {
   chunks: (id: string) => invoke<ChunkView[]>("download_chunks", { id }),
   pauseAll: () => invoke<void>("download_pause_all"),
   resumeAll: () => invoke<void>("download_resume_all"),
+  toolsStatus: () => invoke<ToolStatus>("tools_status"),
   getSettings: () => invoke<Settings>("settings_get"),
   saveSettings: (patch: SettingsPatch) =>
     invoke<Settings>("settings_set", { patch }),
@@ -38,4 +40,5 @@ export const ipc = {
     listen<StateEvent>("download:state", (event) => cb(event.payload)),
   onClipboardUrl: (cb: (url: string) => void) =>
     listen<string>("clipboard:url", (event) => cb(event.payload)),
+  onResync: (cb: () => void) => listen<null>("downloads:resync", () => cb()),
 };

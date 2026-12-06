@@ -33,11 +33,23 @@ impl DownloadState {
         Self::Cancelled,
     ];
 
+    /// Lifecycle of a download. `Queued` re-enters from interrupted states (app restart,
+    /// resume, retry, new URL); `Failed` can only be retried.
     pub fn can_transition_to(self, next: Self) -> bool {
         use DownloadState::*;
         let allowed: &[Self] = match self {
-            Queued => &[Probing, Cancelled],
-            Probing => &[Downloading, Retrying, AwaitingUrl, Failed, Cancelled],
+            Queued => &[Probing, Paused, Cancelled],
+            Probing => &[
+                Downloading,
+                Retrying,
+                AwaitingUrl,
+                Paused,
+                Verifying,
+                Completed,
+                Failed,
+                Cancelled,
+                Queued,
+            ],
             Downloading => &[
                 Paused,
                 Retrying,
@@ -46,12 +58,22 @@ impl DownloadState {
                 Completed,
                 Failed,
                 Cancelled,
+                Queued,
             ],
-            Paused => &[Downloading, Cancelled],
-            Retrying => &[Downloading, AwaitingUrl, Failed, Cancelled],
-            AwaitingUrl => &[Downloading, Cancelled],
-            Verifying => &[Completed, Failed],
-            Completed | Failed | Cancelled => &[],
+            Paused => &[Queued, Cancelled],
+            Retrying => &[
+                Probing,
+                Downloading,
+                AwaitingUrl,
+                Paused,
+                Failed,
+                Cancelled,
+                Queued,
+            ],
+            AwaitingUrl => &[Downloading, Queued, Paused, Failed, Cancelled],
+            Verifying => &[Completed, Failed, Queued],
+            Failed => &[Queued, Cancelled],
+            Completed | Cancelled => &[],
         };
         allowed.contains(&next)
     }
@@ -146,7 +168,7 @@ mod tests {
     }
 
     #[test]
-    fn terminal_states_never_transition() {
+    fn terminal_states_never_resume_directly() {
         for s in [
             DownloadState::Completed,
             DownloadState::Failed,
@@ -154,6 +176,23 @@ mod tests {
         ] {
             assert!(s.is_terminal());
             assert!(!s.can_transition_to(DownloadState::Downloading));
+        }
+        assert!(DownloadState::Failed.can_transition_to(DownloadState::Queued));
+        assert!(!DownloadState::Completed.can_transition_to(DownloadState::Queued));
+        assert!(!DownloadState::Cancelled.can_transition_to(DownloadState::Queued));
+    }
+
+    #[test]
+    fn interrupted_states_can_be_requeued() {
+        for s in [
+            DownloadState::Probing,
+            DownloadState::Downloading,
+            DownloadState::Retrying,
+            DownloadState::Paused,
+            DownloadState::AwaitingUrl,
+            DownloadState::Verifying,
+        ] {
+            assert!(s.can_transition_to(DownloadState::Queued), "{s} -> queued");
         }
     }
 

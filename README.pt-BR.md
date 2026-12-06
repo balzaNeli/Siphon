@@ -15,6 +15,8 @@ Siphon é um gerenciador de downloads desktop para Windows e Linux, construído 
 - **Retomada resiliente** validada com `ETag` / `Last-Modified` e `If-Range`, de modo que um recurso alterado é rejeitado em vez de ser emendado em um arquivo corrompido.
 - **Recuperação de URL expirada**: substitua a URL de origem e mantenha todos os chunks já baixados.
 - **Verificação de integridade** com SHA-256 / MD5 ao concluir.
+- **BitTorrent e links magnet** por uma sessão embutida do [librqbit](https://github.com/ikatson/rqbit), com a mesma fila, pausa/retomada e limite de velocidade dos downloads HTTP.
+- **Captura de vídeo e streams** com [yt-dlp](https://github.com/yt-dlp/yt-dlp) (e FFmpeg para juntar faixas separadas de vídeo e áudio): cole a URL de uma página e o Siphon captura a mídia encontrada.
 - **Monitoramento de clipboard** que oferece a URL detectada em vez de baixá-la silenciosamente.
 - **Bandeja do sistema**: fechar a janela mantém o motor e o monitor de clipboard em execução.
 - **Interface dark de baixa latência** com telemetria em lote (5-10 Hz), fila virtualizada, mapa de chunks por conexão e inspector drawer.
@@ -34,14 +36,16 @@ Siphon é um gerenciador de downloads desktop para Windows e Linux, construído 
 |  siphon-queue: agendamento, concorrência, telemetria, hash        |
 +--------------------------------+---------------------------------+
 +--------------------------------v---------------------------------+
-|  siphon-core: trait DownloadEngine, motor HTTP, chunk scheduler  |
+|  siphon-core: trait DownloadEngine, EngineRouter, motor HTTP      |
++--------------------------------+---------------------------------+
+|  siphon-torrent: librqbit      |  siphon-media: yt-dlp / FFmpeg  |
 +--------------------------------+---------------------------------+
 +--------------------------------v---------------------------------+
 |  siphon-store: SQLite (WAL), downloads, chunks, configurações     |
 +------------------------------------------------------------------+
 ```
 
-O `siphon-core` não conhece Tauri, SQLite nem a fila. Ele expõe o contrato `DownloadEngine` para que um motor de torrents ou de mídia da v0.2 se plugue sem refatorar a pilha. O `siphon-queue` é dono da orquestração e da persistência, o `siphon-store` é dono do schema SQLite, e o `src-tauri` é uma casca fina sobre eles.
+O `siphon-core` não conhece Tauri, SQLite nem a fila. Ele expõe o contrato `DownloadEngine` e um `EngineRouter` que despacha cada download pelo protocolo (HTTP, BitTorrent ou captura de mídia); o `siphon-torrent` e o `siphon-media` implementam esse mesmo contrato. O `siphon-queue` é dono da orquestração e da persistência, o `siphon-store` é dono do schema SQLite, e o `src-tauri` é uma casca fina sobre eles.
 
 ## Pré-requisitos e primeiros passos
 
@@ -51,6 +55,9 @@ O `siphon-core` não conhece Tauri, SQLite nem a fila. Ele expõe o contrato `Do
 - Node.js 22+
 - Windows 10+: WebView2 e MSVC Build Tools
 - Linux (Ubuntu 22.04+): `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `patchelf`, `build-essential`
+- Opcional, para captura de vídeo: `yt-dlp` e `ffmpeg` no `PATH` (ou aponte para eles nas Configurações). Sem FFmpeg, o Siphon baixa o melhor arquivo único que já traz vídeo e áudio.
+
+Os testes de BitTorrent precisam de sockets IPv6 (o librqbit sempre abre um socket IPv6 para trackers); numa máquina com IPv6 desativado eles são pulados.
 
 ### Instalação e execução
 
@@ -76,17 +83,22 @@ Artefatos: instalador NSIS no Windows, AppImage e `.deb` no Linux.
 
 ## Roadmap
 
-### v0.1 (atual)
+### v0.1
 
 - Motor HTTP/HTTPS multi-conexão com work-stealing
 - Retomada, retries e substituição de URL expirada
 - Verificação de hash, persistência da fila e bandeja do sistema
 - Interface React com inspector e telemetria em lote
 
-### v0.2+
+### v0.2 (atual)
 
 - Suporte a BitTorrent / Magnet no mesmo contrato do motor
 - Captura de streams e vídeo via yt-dlp / FFmpeg
+
+Limitações conhecidas: torrents param de semear ao concluir, playlists não são capturadas (só o vídeo individual), pausar uma transmissão ao vivo retoma como um novo segmento, e um `.torrent` local precisa continuar no disco até o download terminar.
+
+### Próximos passos
+
 - Categorização e limpeza de nomes assistidas por IA
 
 ## Contribuindo

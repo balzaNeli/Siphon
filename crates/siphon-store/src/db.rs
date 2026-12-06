@@ -16,6 +16,8 @@ pub enum StoreError {
     Invalid(String),
     #[error("record not found")]
     NotFound,
+    #[error(transparent)]
+    InvalidTransition(#[from] siphon_core::state::InvalidTransition),
 }
 
 pub struct Database {

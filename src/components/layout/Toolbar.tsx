@@ -1,8 +1,9 @@
 import { useState } from "react";
 
+import { reportError, runAction } from "../../lib/actions";
 import { ipc } from "../../lib/ipc";
+import { INVALID_SOURCE, isValidSource } from "../../lib/sources";
 import { useDownloadsStore } from "../../stores/downloads";
-import { useToastsStore } from "../../stores/toasts";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 
@@ -17,18 +18,16 @@ export function Toolbar({ onAddUrl, onOpenSettings }: ToolbarProps) {
   const [quickUrl, setQuickUrl] = useState("");
 
   const addQuick = async () => {
-    if (!/^https?:\/\/\S+$/i.test(quickUrl)) {
+    const url = quickUrl.trim();
+    if (!url) {
       return;
     }
-    try {
-      await useDownloadsStore.getState().addDownload(quickUrl);
+    if (!isValidSource(url)) {
+      reportError("URL inválida", INVALID_SOURCE);
+      return;
+    }
+    if (await runAction("Falha ao adicionar", () => useDownloadsStore.getState().addDownload(url))) {
       setQuickUrl("");
-    } catch (error) {
-      useToastsStore.getState().push({
-        kind: "error",
-        title: "Falha ao adicionar",
-        message: String(error),
-      });
     }
   };
 
@@ -37,10 +36,10 @@ export function Toolbar({ onAddUrl, onOpenSettings }: ToolbarProps) {
       <Button variant="primary" onClick={onAddUrl}>
         Adicionar URL
       </Button>
-      <Button variant="secondary" onClick={() => void ipc.pauseAll()}>
+      <Button variant="secondary" onClick={() => void runAction("Não foi possível pausar todos", ipc.pauseAll)}>
         Pausar todos
       </Button>
-      <Button variant="secondary" onClick={() => void ipc.resumeAll()}>
+      <Button variant="secondary" onClick={() => void runAction("Não foi possível retomar todos", ipc.resumeAll)}>
         Retomar todos
       </Button>
       <input

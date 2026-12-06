@@ -35,6 +35,7 @@ pub struct TelemetryBatch {
 }
 
 struct Sample {
+    has_speed: bool,
     last_bytes: u64,
     current_bytes: u64,
     last_at: Instant,
@@ -42,6 +43,14 @@ struct Sample {
     state: DownloadState,
     total_bytes: Option<u64>,
     active_connections: u16,
+    upload: Option<UploadSample>,
+}
+
+/// Upload counter of a peer-to-peer download and its smoothed rate.
+struct UploadSample {
+    last_bytes: u64,
+    last_at: Instant,
+    speed_ewma: f64,
 }
 
 #[derive(Default)]
@@ -63,31 +72,102 @@ impl TelemetryAggregator {
         active_connections: u16,
         now: Instant,
     ) {
+        self.record(
+            id,
+            Some(state),
+            downloaded_bytes,
+            total_bytes,
+            active_connections,
+            now,
+        );
+    }
+
+    /// Records progress without touching the state: progress can arrive just after a
+    /// state change and must not flip a paused or failed download back to downloading.
+    pub fn update_progress(
+        &mut self,
+        id: DownloadId,
+        downloaded_bytes: u64,
+        total_bytes: Option<u64>,
+        active_connections: u16,
+        now: Instant,
+    ) {
+        self.record(
+            id,
+            None,
+            downloaded_bytes,
+            total_bytes,
+            active_connections,
+            now,
+        );
+    }
+
+    fn record(
+        &mut self,
+        id: DownloadId,
+        state: Option<DownloadState>,
+        downloaded_bytes: u64,
+        total_bytes: Option<u64>,
+        active_connections: u16,
+        now: Instant,
+    ) {
         let entry = self.samples.entry(id).or_insert_with(|| Sample {
+            has_speed: false,
             last_bytes: downloaded_bytes,
             current_bytes: downloaded_bytes,
             last_at: now,
             speed_ewma: 0.0,
-            state,
+            state: state.unwrap_or(DownloadState::Downloading),
             total_bytes,
             active_connections,
+            upload: None,
         });
         let elapsed = now.saturating_duration_since(entry.last_at);
         if !elapsed.is_zero() {
             let instant =
                 downloaded_bytes.saturating_sub(entry.last_bytes) as f64 / elapsed.as_secs_f64();
-            entry.speed_ewma = if entry.speed_ewma == 0.0 {
-                instant
-            } else {
+            entry.speed_ewma = if entry.has_speed {
                 EWMA_ALPHA * instant + (1.0 - EWMA_ALPHA) * entry.speed_ewma
+            } else {
+                instant
             };
+            entry.has_speed = true;
             entry.last_bytes = downloaded_bytes;
             entry.last_at = now;
         }
         entry.current_bytes = downloaded_bytes;
-        entry.state = state;
+        if let Some(state) = state {
+            entry.state = state;
+        }
         entry.total_bytes = total_bytes;
         entry.active_connections = active_connections;
+    }
+
+    /// Records the bytes a download has sent to peers so far.
+    pub fn update_upload(&mut self, id: DownloadId, uploaded_bytes: u64, now: Instant) {
+        let Some(sample) = self.samples.get_mut(&id) else {
+            return;
+        };
+        match &mut sample.upload {
+            None => {
+                sample.upload = Some(UploadSample {
+                    last_bytes: uploaded_bytes,
+                    last_at: now,
+                    speed_ewma: 0.0,
+                })
+            }
+            Some(upload) => {
+                let elapsed = now.saturating_duration_since(upload.last_at);
+                if elapsed.is_zero() {
+                    return;
+                }
+                let instant =
+                    uploaded_bytes.saturating_sub(upload.last_bytes) as f64 / elapsed.as_secs_f64();
+                upload.speed_ewma = EWMA_ALPHA * instant + (1.0 - EWMA_ALPHA) * upload.speed_ewma;
+                upload.last_bytes = uploaded_bytes;
+                upload.last_at = now;
+            }
+        }
     }
 
     pub fn remove(&mut self, id: DownloadId) {
@@ -96,7 +176,16 @@ impl TelemetryAggregator {
 
     pub fn set_state(&mut self, id: DownloadId, state: DownloadState) {
         if let Some(sample) = self.samples.get_mut(&id) {
+            if sample.state != state {
+                // A new phase starts a new speed measurement.
+                sample.has_speed = false;
+                sample.speed_ewma = 0.0;
+                sample.upload = None;
+            }
             sample.state = state;
+            if state != DownloadState::Downloading {
+                sample.active_connections = 0;
+            }
         }
     }
 
@@ -118,6 +207,11 @@ impl TelemetryAggregator {
             };
             if sample.state == DownloadState::Downloading {
                 totals.down_bps += speed_bps;
+                totals.up_bps += sample
+                    .upload
+                    .as_ref()
+                    .map(|upload| upload.speed_ewma.max(0.0).round() as u64)
+                    .unwrap_or(0);
                 totals.active_connections += sample.active_connections;
             }
             downloads.push(DownloadTelemetry {
@@ -131,8 +225,22 @@ impl TelemetryAggregator {
             });
         }
         downloads.sort_by_key(|download| download.id);
+        // Stopped downloads are reported once with their final numbers, then dropped so
+        // the batch does not grow with every download ever started.
+        self.samples.retain(|_, sample| is_live(sample.state));
         TelemetryBatch { downloads, totals }
     }
+}
+
+fn is_live(state: DownloadState) -> bool {
+    matches!(
+        state,
+        DownloadState::Probing
+            | DownloadState::Downloading
+            | DownloadState::Retrying
+            | DownloadState::AwaitingUrl
+            | DownloadState::Verifying
+    )
 }
 
 #[cfg(test)]
@@ -143,6 +251,21 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
+
+    #[test]
+    fn sums_upload_speed_of_downloading_items() {
+        let t0 = Instant::now();
+        let mut agg = TelemetryAggregator::new();
+        let id = Uuid::new_v4();
+        agg.update(id, DownloadState::Downloading, 0, None, 5, t0);
+        agg.update_upload(id, 1000, t0);
+        agg.update_upload(id, 3000, t0 + Duration::from_secs(1));
+        let batch = agg.snapshot(t0 + Duration::from_secs(1));
+        assert_eq!(batch.totals.up_bps, 600, "smoothed from 0 towards 2000 B/s");
+
+        agg.set_state(id, DownloadState::Paused);
+        assert_eq!(agg.snapshot(t0 + Duration::from_secs(2)).totals.up_bps, 0);
+    }
 
     #[test]
     fn computes_speed_eta_and_totals() {
@@ -203,5 +326,29 @@ mod tests {
         let batch = agg.snapshot(t0 + Duration::from_secs(1));
         assert_eq!(batch.totals.down_bps, 0);
         assert_eq!(batch.downloads[0].eta_seconds, None);
+    }
+
+    #[test]
+    fn progress_does_not_override_a_stopped_state() {
+        let t0 = Instant::now();
+        let mut agg = TelemetryAggregator::new();
+        let id = Uuid::new_v4();
+        agg.update_progress(id, 100, Some(1000), 2, t0);
+        agg.set_state(id, DownloadState::AwaitingUrl);
+        agg.update_progress(id, 100, Some(1000), 0, t0 + Duration::from_secs(1));
+        let batch = agg.snapshot(t0 + Duration::from_secs(1));
+        assert_eq!(batch.downloads[0].state, DownloadState::AwaitingUrl);
+        assert_eq!(batch.totals.down_bps, 0);
+    }
+
+    #[test]
+    fn stopped_downloads_are_reported_once_then_dropped() {
+        let t0 = Instant::now();
+        let mut agg = TelemetryAggregator::new();
+        let id = Uuid::new_v4();
+        agg.update_progress(id, 100, Some(1000), 2, t0);
+        agg.set_state(id, DownloadState::Failed);
+        assert_eq!(agg.snapshot(t0).downloads.len(), 1);
+        assert!(agg.snapshot(t0).downloads.is_empty());
     }
 }

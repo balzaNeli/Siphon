@@ -23,6 +23,14 @@ pub enum EngineEvent {
         downloaded_bytes: u64,
         active_connections: u16,
     },
+    /// Bytes sent to other peers so far (torrents).
+    Uploaded {
+        uploaded_bytes: u64,
+    },
+    /// Size learned after starting (magnet metadata, media formats).
+    Metadata {
+        total_bytes: Option<u64>,
+    },
     State(DownloadState),
     Chunks(Vec<Chunk>),
     Error(EngineError),

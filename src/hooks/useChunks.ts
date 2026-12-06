@@ -14,11 +14,12 @@ const ACTIVE_STATES = new Set<DownloadState>([
 const REFRESH_MS = 2000;
 
 /// Loads a download's chunk map into the shared cache and refreshes it while active.
-export function useChunks(id: string | null, state: DownloadState): void {
+/// Only HTTP downloads have chunks: pass `enabled = false` for torrents and captures.
+export function useChunks(id: string | null, state: DownloadState, enabled = true): void {
   const setChunks = useDownloadsStore((store) => store.setChunks);
 
   useEffect(() => {
-    if (!id) {
+    if (!id || !enabled) {
       return;
     }
     let cancelled = false;
@@ -30,7 +31,10 @@ export function useChunks(id: string | null, state: DownloadState): void {
             setChunks(id, chunks);
           }
         })
-        .catch(() => {});
+        .catch((error: unknown) => {
+          // Polling retries on the next tick; log instead of dropping the error.
+          console.warn(`failed to load chunks for ${id}`, error);
+        });
     };
     load();
     const timer = ACTIVE_STATES.has(state) ? setInterval(load, REFRESH_MS) : undefined;
@@ -40,5 +44,5 @@ export function useChunks(id: string | null, state: DownloadState): void {
         clearInterval(timer);
       }
     };
-  }, [id, state, setChunks]);
+  }, [id, state, enabled, setChunks]);
 }

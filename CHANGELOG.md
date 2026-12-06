@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- BitTorrent support: magnet links, `.torrent` URLs and local `.torrent` files, downloaded through an embedded librqbit session behind the same `DownloadEngine` contract (pause/resume, cancel, speed limit, upload telemetry).
+- Video and stream capture through yt-dlp, with FFmpeg merging separate tracks when available; HTML pages are routed to the capture engine automatically, or on demand with the "Capturar vídeo" option.
+- `EngineRouter` dispatching downloads by protocol; downloads now record their protocol (database migration v2).
+- Settings for the yt-dlp and FFmpeg paths, with the detected versions shown.
+- UI: protocol badges, Torrents and Streams categories, a `.torrent` picker and magnet links in the add dialog, quick add and clipboard monitoring.
+
+### Fixed
+
+- Resume no longer leaves holes when a multi-connection download is paused with ranges still pending, and a single-stream partial is resumed from its real offset.
+- Range responses are validated (`Content-Range`, weak ETags ignored for `If-Range`); servers that drop ranges mid-download restart cleanly instead of corrupting the file.
+- Probe falls back to `GET` when `HEAD` fails or omits `Accept-Ranges`; the filename is always derived and reserved, so concurrent adds never collide.
+- Pause, cancel, restart and remove requested while a download is still probing are no longer lost.
+- State transitions are checked in the database; checksum mismatches leave the download failed with its partial discarded.
+- Settings are validated and the concurrency limit applies immediately; clipboard monitoring honours its setting.
+- The app quits gracefully, flushing progress, and the HTTP client has connect/read timeouts.
+- UI: failed actions now show an error toast, failure reasons are displayed, telemetry no longer overrides state, the list resyncs after dropped events, and inputs (URL, hash, settings) are validated.
+
 ## [0.1.0] - 2026-12-06
 
 ### Added

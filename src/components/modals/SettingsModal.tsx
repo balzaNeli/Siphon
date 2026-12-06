@@ -1,10 +1,27 @@
 import { useEffect, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 
+import { errorText, reportError } from "../../lib/actions";
 import { useSettingsStore } from "../../stores/settings";
 import type { Settings } from "../../types";
 import { Button } from "../ui/Button";
 import { Modal } from "../ui/Modal";
+import { MediaToolsSection } from "./MediaToolsSection";
+
+/** A blank path means "look the tool up on the system PATH". */
+function optionalPath(raw: string | null): string | null {
+  const trimmed = raw?.trim() ?? "";
+  return trimmed ? trimmed : null;
+}
+
+/** Parses a number input, clamping it to the backend's accepted range. */
+export function clampInput(raw: string, min: number, max: number, fallback: number): number {
+  const value = Number.parseInt(raw, 10);
+  if (Number.isNaN(value)) {
+    return fallback;
+  }
+  return Math.min(max, Math.max(min, value));
+}
 
 interface SettingsModalProps {
   open: boolean;
@@ -16,11 +33,16 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
   const load = useSettingsStore((state) => state.load);
   const save = useSettingsStore((state) => state.save);
   const [draft, setDraft] = useState<Settings | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (open) {
-      void load();
+    if (!open) {
+      return;
     }
+    setError(null);
+    load().catch((failure: unknown) => {
+      reportError("Não foi possível carregar as configurações", failure);
+    });
   }, [open, load]);
 
   useEffect(() => {
@@ -33,25 +55,43 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
     return null;
   }
 
-  const patch = (values: Partial<Settings>) => setDraft({ ...draft, ...values });
+  const patch = (values: Partial<Settings>) => {
+    setDraft({ ...draft, ...values });
+    setError(null);
+  };
 
   const pickFolder = async () => {
-    const folder = await openDialog({ directory: true });
-    if (typeof folder === "string") {
-      patch({ downloadDir: folder });
+    try {
+      const folder = await openDialog({ directory: true });
+      if (typeof folder === "string") {
+        patch({ downloadDir: folder });
+      }
+    } catch (failure) {
+      reportError("Não foi possível escolher a pasta", failure);
     }
   };
 
   const submit = async () => {
-    await save({
-      downloadDir: draft.downloadDir,
-      maxActiveDownloads: draft.maxActiveDownloads,
-      connectionsPerDownload: draft.connectionsPerDownload,
-      globalSpeedLimit: draft.globalSpeedLimit,
-      clipboardMonitoring: draft.clipboardMonitoring,
-      verifyHashByDefault: draft.verifyHashByDefault,
-      openFolderOnComplete: draft.openFolderOnComplete,
-    });
+    if (!draft.downloadDir.trim()) {
+      setError("Escolha uma pasta de downloads");
+      return;
+    }
+    try {
+      await save({
+        downloadDir: draft.downloadDir.trim(),
+        maxActiveDownloads: draft.maxActiveDownloads,
+        connectionsPerDownload: draft.connectionsPerDownload,
+        globalSpeedLimit: draft.globalSpeedLimit,
+        clipboardMonitoring: draft.clipboardMonitoring,
+        verifyHashByDefault: draft.verifyHashByDefault,
+        openFolderOnComplete: draft.openFolderOnComplete,
+        ytDlpPath: optionalPath(draft.ytDlpPath),
+        ffmpegPath: optionalPath(draft.ffmpegPath),
+      });
+    } catch (failure) {
+      setError(errorText(failure));
+      return;
+    }
     onClose();
   };
 
@@ -81,7 +121,14 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
             max={10}
             value={draft.maxActiveDownloads}
             onChange={(event) =>
-              patch({ maxActiveDownloads: Number(event.target.value) })
+              patch({
+                maxActiveDownloads: clampInput(
+                  event.target.value,
+                  1,
+                  10,
+                  draft.maxActiveDownloads,
+                ),
+              })
             }
           />
         </label>
@@ -94,7 +141,14 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
             max={32}
             value={draft.connectionsPerDownload}
             onChange={(event) =>
-              patch({ connectionsPerDownload: Number(event.target.value) })
+              patch({
+                connectionsPerDownload: clampInput(
+                  event.target.value,
+                  1,
+                  32,
+                  draft.connectionsPerDownload,
+                ),
+              })
             }
           />
         </label>
@@ -110,9 +164,8 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
           value={draft.globalSpeedLimit ?? ""}
           onChange={(event) =>
             patch({
-              globalSpeedLimit: event.target.value
-                ? Number(event.target.value)
-                : null,
+              globalSpeedLimit:
+                clampInput(event.target.value, 0, Number.MAX_SAFE_INTEGER, 0) || null,
             })
           }
         />
@@ -142,6 +195,18 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
         />
         Abrir pasta ao concluir
       </label>
+
+      <MediaToolsSection
+        ytDlpPath={draft.ytDlpPath ?? ""}
+        ffmpegPath={draft.ffmpegPath ?? ""}
+        onChange={patch}
+      />
+
+      {error && (
+        <p className="field__error" role="alert">
+          {error}
+        </p>
+      )}
 
       <div className="modal-card__actions">
         <Button variant="ghost" onClick={onClose}>

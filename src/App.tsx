@@ -11,6 +11,7 @@ import { SettingsModal } from "./components/modals/SettingsModal";
 import { DownloadList } from "./components/queue/DownloadList";
 import { ToastViewport } from "./components/ui/Toast";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
+import { reportError, runAction } from "./lib/actions";
 import { ipc } from "./lib/ipc";
 import { useDownloadsStore } from "./stores/downloads";
 import { useSettingsStore } from "./stores/settings";
@@ -24,10 +25,17 @@ export function App() {
 
   useEffect(() => {
     const unlisteners: Array<() => void> = [];
-    void ipc.listDownloads().then((downloads) => {
-      useDownloadsStore.getState().replaceDownloads(downloads);
-    });
-    void useSettingsStore.getState().load();
+    const reload = () => {
+      useDownloadsStore
+        .getState()
+        .reload()
+        .catch((error: unknown) => reportError("Não foi possível carregar os downloads", error));
+    };
+    reload();
+    useSettingsStore
+      .getState()
+      .load()
+      .catch((error: unknown) => reportError("Não foi possível carregar as configurações", error));
     void ipc
       .onTelemetry((batch) => useDownloadsStore.getState().applyTelemetry(batch))
       .then((unlisten) => unlisteners.push(unlisten));
@@ -43,12 +51,15 @@ export function App() {
           action: {
             label: "Adicionar",
             run: () => {
-              void ipc.addDownload(url);
+              void runAction("Falha ao adicionar", () =>
+                useDownloadsStore.getState().addDownload(url),
+              );
             },
           },
         });
       })
       .then((unlisten) => unlisteners.push(unlisten));
+    void ipc.onResync(reload).then((unlisten) => unlisteners.push(unlisten));
     return () => {
       for (const unlisten of unlisteners) {
         unlisten();
@@ -95,10 +106,17 @@ export function App() {
           destructive
           onCancel={() => setDeleteId(null)}
           onConfirm={() => {
-            void ipc.remove(deleteId, deleteFile);
-            useDownloadsStore.getState().removeDownload(deleteId);
+            const id = deleteId;
+            const withFile = deleteFile;
             setDeleteId(null);
             setDeleteFile(false);
+            void runAction("Não foi possível remover", () => ipc.remove(id, withFile)).then(
+              (removed) => {
+                if (removed) {
+                  useDownloadsStore.getState().removeDownload(id);
+                }
+              },
+            );
           }}
         >
           <label className="checkbox">

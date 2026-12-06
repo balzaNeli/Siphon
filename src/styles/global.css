@@ -451,6 +451,27 @@ input {
   background: var(--color-canvas-soft);
 }
 
+fieldset.options-panel {
+  margin: 0;
+  min-width: 0;
+}
+
+.tool-status {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--color-ink-soft);
+  font-size: 0.85em;
+}
+
+.protocol-badge--torrent {
+  color: var(--color-torrent);
+}
+
+.protocol-badge--media {
+  color: var(--color-stream);
+}
+
 .field__row {
   display: flex;
   align-items: flex-end;
@@ -858,6 +879,24 @@ input {
   overflow-wrap: anywhere;
   color: var(--color-ink);
   font-size: 12px;
+}
+
+.inspector__error,
+.download-row__error {
+  margin: 0;
+  color: var(--color-error);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.inspector__error {
+  padding: 0 var(--space-md) var(--space-sm);
+}
+
+.download-row__error {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .inspector__url {

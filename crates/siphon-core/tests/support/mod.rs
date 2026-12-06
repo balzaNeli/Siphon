@@ -32,6 +32,8 @@ pub struct Log {
     changed: Arc<AtomicBool>,
     flaky: Arc<AtomicUsize>,
     token_hits: Arc<AtomicUsize>,
+    stall_hits: Arc<AtomicUsize>,
+    flaky_plain: Arc<AtomicUsize>,
 }
 
 impl Log {
@@ -71,6 +73,11 @@ impl TestServer {
             .route("/changed", any(changed))
             .route("/flaky", any(flaky))
             .route("/token", any(token))
+            .route("/stall", any(stall))
+            .route("/bad-range", any(bad_range))
+            .route("/flaky-no-range", any(flaky_no_range))
+            .route("/head-no-accept", any(head_no_accept))
+            .route("/page", any(page))
             .with_state(log.clone());
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -496,4 +503,123 @@ async fn flaky(State(log): State<Log>, method: Method, headers: HeaderMap) -> Re
     }
 
     builder.body(Body::from(payload)).unwrap()
+}
+
+/// First GET sends 64 KiB and then goes silent forever; later requests behave.
+async fn stall(State(log): State<Log>, method: Method, headers: HeaderMap) -> Response<Body> {
+    record(&log, &method, "/stall", &headers);
+    let total = FILE.len() as u64;
+    if method == Method::HEAD {
+        return head_headers(total, true, None);
+    }
+    let range = parse_range(&headers, total);
+    if log.stall_hits.fetch_add(1, Ordering::SeqCst) == 0 {
+        let first = Bytes::copy_from_slice(&FILE[..64 * 1024]);
+        let stream = futures_util::stream::unfold(0u8, move |step| {
+            let first = first.clone();
+            async move {
+                if step == 0 {
+                    Some((Ok::<_, std::io::Error>(first), 1))
+                } else {
+                    tokio::time::sleep(Duration::from_secs(3600)).await;
+                    None
+                }
+            }
+        });
+        return Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_LENGTH, total.to_string())
+            .header(header::ACCEPT_RANGES, "bytes")
+            .body(Body::from_stream(stream))
+            .unwrap();
+    }
+    match range {
+        Some((start, end)) => with_range(start, end),
+        None => full(true),
+    }
+}
+
+/// Answers every range request with the bytes from offset 0.
+async fn bad_range(State(log): State<Log>, method: Method, headers: HeaderMap) -> Response<Body> {
+    record(&log, &method, "/bad-range", &headers);
+    let total = FILE.len() as u64;
+    if method == Method::HEAD {
+        return head_headers(total, true, None);
+    }
+    match parse_range(&headers, total) {
+        Some((start, end)) => {
+            let len = end.min(total - 1) - start + 1;
+            let body = FILE[..len as usize].to_vec();
+            Response::builder()
+                .status(StatusCode::PARTIAL_CONTENT)
+                .header(
+                    header::CONTENT_RANGE,
+                    format!("bytes 0-{}/{total}", len - 1),
+                )
+                .header(header::CONTENT_LENGTH, len.to_string())
+                .body(Body::from(body))
+                .unwrap()
+        }
+        None => full(true),
+    }
+}
+
+/// No range support and the first two connections drop mid-stream.
+async fn flaky_no_range(
+    State(log): State<Log>,
+    method: Method,
+    headers: HeaderMap,
+) -> Response<Body> {
+    record(&log, &method, "/flaky-no-range", &headers);
+    let total = FILE.len() as u64;
+    if method == Method::HEAD {
+        return head_headers(total, false, None);
+    }
+    if log.flaky_plain.fetch_add(1, Ordering::SeqCst) < 2 {
+        let stream = futures_util::stream::iter(vec![
+            Ok::<_, std::io::Error>(Bytes::copy_from_slice(&FILE[..8192])),
+            Err(std::io::Error::new(
+                std::io::ErrorKind::ConnectionReset,
+                "drop",
+            )),
+        ]);
+        return Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_LENGTH, total.to_string())
+            .body(Body::from_stream(stream))
+            .unwrap();
+    }
+    full(false)
+}
+
+/// HEAD omits Accept-Ranges although ranged GETs work.
+async fn head_no_accept(
+    State(log): State<Log>,
+    method: Method,
+    headers: HeaderMap,
+) -> Response<Body> {
+    record(&log, &method, "/head-no-accept", &headers);
+    let total = FILE.len() as u64;
+    if method == Method::HEAD {
+        return head_headers(total, false, None);
+    }
+    match parse_range(&headers, total) {
+        Some((start, end)) => with_range(start, end),
+        None => full(false),
+    }
+}
+
+pub const PAGE: &str = "<!doctype html><title>video</title>";
+
+async fn page(State(log): State<Log>, method: Method, headers: HeaderMap) -> Response<Body> {
+    record(&log, &method, "/page", &headers);
+    let builder = Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+        .header(header::CONTENT_LENGTH, PAGE.len().to_string());
+    if method == Method::HEAD {
+        builder.body(Body::empty()).unwrap()
+    } else {
+        builder.body(Body::from(PAGE)).unwrap()
+    }
 }

@@ -11,6 +11,7 @@ thiserror.workspace = true
 tokio.workspace = true
 url.workspace = true
 uuid.workspace = true
+fastrand.workspace = true
 
 [dev-dependencies]
 async-trait.workspace = true

@@ -24,3 +24,14 @@ it("updates the source url of an expired download", async () => {
     "https://example.com/fresh?sig=1",
   );
 });
+
+it("shows why a url update was refused", async () => {
+  const mocks = mockIpc();
+  mocks.updateUrl.mockRejectedValue("resource changed at the new url");
+  const onClose = vi.fn();
+  render(<UpdateUrlModal downloadId="d1" onClose={onClose} />);
+  await userEvent.type(screen.getByLabelText("Nova URL"), "https://example.com/other");
+  await userEvent.click(screen.getByRole("button", { name: "Atualizar" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("resource changed at the new url");
+  expect(onClose).not.toHaveBeenCalled();
+});

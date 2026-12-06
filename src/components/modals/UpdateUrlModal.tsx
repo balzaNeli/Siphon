@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { errorText } from "../../lib/actions";
 import { ipc } from "../../lib/ipc";
 import { Button } from "../ui/Button";
 
@@ -13,11 +14,17 @@ export function UpdateUrlModal({ downloadId, onClose }: UpdateUrlModalProps) {
   const [error, setError] = useState<string | null>(null);
 
   const submit = async () => {
-    if (!/^https?:\/\/\S+$/i.test(url)) {
+    const trimmed = url.trim();
+    if (!/^https?:\/\/\S+$/i.test(trimmed)) {
       setError("Use uma URL http ou https");
       return;
     }
-    await ipc.updateUrl(downloadId, url);
+    try {
+      await ipc.updateUrl(downloadId, trimmed);
+    } catch (failure) {
+      setError(errorText(failure));
+      return;
+    }
     onClose();
   };
 

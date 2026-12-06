@@ -160,8 +160,18 @@ impl ChunkScheduler {
         Some(chunk)
     }
 
+    /// Every range the scheduler knows, including ranges not yet assigned to a worker:
+    /// dropping those would make a later resume skip them.
     pub fn snapshot(&self) -> Vec<Chunk> {
         let mut chunks = self.completed.clone();
+        for (index, range) in &self.pending {
+            chunks.push(Chunk {
+                index: *index,
+                start: range.start,
+                end: range.end,
+                downloaded: 0,
+            });
+        }
         for worker in self.active.values() {
             let end = worker.assignment.end.load(Ordering::SeqCst);
             let pos = worker.assignment.position.load(Ordering::SeqCst).min(end);
@@ -174,6 +184,36 @@ impl ChunkScheduler {
         }
         chunks.sort_by_key(|chunk| (chunk.start, chunk.index));
         chunks
+    }
+
+    /// Returns the unfinished part of every active assignment to the pending queue,
+    /// keeping what was already written as completed. Used when all workers stop at once.
+    pub fn requeue_active(&mut self) {
+        let mut active: Vec<ActiveWorker> = self.active.drain().map(|(_, worker)| worker).collect();
+        active.sort_by_key(|worker| worker.assignment.start);
+        for worker in active.into_iter().rev() {
+            let start = worker.assignment.start;
+            let end = worker.assignment.end.load(Ordering::SeqCst);
+            let pos = worker
+                .assignment
+                .position
+                .load(Ordering::SeqCst)
+                .clamp(start, end);
+            if pos > start {
+                self.completed.push(Chunk {
+                    index: worker.assignment.index,
+                    start,
+                    end: pos,
+                    downloaded: pos - start,
+                });
+            }
+            if pos < end {
+                let index = self.next_index;
+                self.next_index += 1;
+                self.pending
+                    .push_front((index, ChunkRange { start: pos, end }));
+            }
+        }
     }
 
     pub fn is_done(&self) -> bool {
@@ -323,5 +363,50 @@ mod tests {
             s.snapshot().iter().map(|c| c.downloaded).sum::<u64>(),
             8 << 20
         );
+    }
+
+    #[test]
+    fn snapshot_includes_unassigned_ranges() {
+        let s = ChunkScheduler::new(
+            vec![
+                ChunkRange { start: 0, end: 10 },
+                ChunkRange { start: 10, end: 20 },
+            ],
+            SchedulerConfig::default(),
+        );
+        let snapshot = s.snapshot();
+        assert_eq!(snapshot.len(), 2);
+        assert!(snapshot.iter().all(|chunk| chunk.downloaded == 0));
+    }
+
+    #[test]
+    fn requeue_active_keeps_progress_and_returns_the_rest() {
+        let t0 = Instant::now();
+        let mut s = ChunkScheduler::new(
+            vec![ChunkRange { start: 0, end: 100 }],
+            SchedulerConfig {
+                min_chunk: 10,
+                ..Default::default()
+            },
+        );
+        let SchedulerAction::Assign(assignment) = s.next(WorkerId(0), t0) else {
+            panic!("expected assignment");
+        };
+        assignment.position.store(30, Ordering::SeqCst);
+        s.requeue_active();
+        let snapshot = s.snapshot();
+        assert_eq!(snapshot.len(), 2);
+        assert_eq!(
+            (snapshot[0].start, snapshot[0].end, snapshot[0].downloaded),
+            (0, 30, 30)
+        );
+        assert_eq!(
+            (snapshot[1].start, snapshot[1].end, snapshot[1].downloaded),
+            (30, 100, 0)
+        );
+        let SchedulerAction::Assign(next) = s.next(WorkerId(1), t0) else {
+            panic!("expected the requeued range");
+        };
+        assert_eq!(next.start, 30);
     }
 }

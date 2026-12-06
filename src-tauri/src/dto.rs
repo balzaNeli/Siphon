@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use siphon_core::hash::HashAlgorithm;
+use siphon_core::protocol::{Protocol, SourceKind};
 use siphon_core::state::DownloadState;
 use siphon_queue::manager::AddOptions as QueueAddOptions;
 use siphon_store::models::{ChunkRecord, DownloadRecord};
@@ -24,15 +25,25 @@ pub struct DownloadView {
     pub dir: String,
     pub computed_hash: Option<String>,
     pub hash_algo: Option<String>,
+    pub error_kind: Option<String>,
+    pub error_message: Option<String>,
+    pub protocol: Protocol,
     pub created_at: i64,
+}
+
+/// Where a download comes from, as shown under its name.
+fn source_label(url: &str) -> String {
+    match url::Url::parse(url) {
+        Ok(url) if url.scheme() == "magnet" => "magnet".into(),
+        Ok(url) if url.scheme() == "file" => "arquivo .torrent".into(),
+        Ok(url) => url.host_str().map(str::to_string).unwrap_or_default(),
+        Err(_) => String::new(),
+    }
 }
 
 impl DownloadView {
     pub fn from_record(record: &DownloadRecord) -> Self {
-        let host = url::Url::parse(&record.url)
-            .ok()
-            .and_then(|url| url.host_str().map(str::to_string))
-            .unwrap_or_default();
+        let host = source_label(&record.url);
         Self {
             id: record.id.to_string(),
             filename: record.filename.clone(),
@@ -49,6 +60,9 @@ impl DownloadView {
             dir: record.dir.to_string_lossy().to_string(),
             computed_hash: record.computed_hash.clone(),
             hash_algo: record.hash_algo.clone(),
+            error_kind: record.error_kind.clone(),
+            error_message: record.error_message.clone(),
+            protocol: record.protocol,
             created_at: record.created_at,
         }
     }
@@ -71,6 +85,9 @@ impl DownloadView {
             dir: "C:/Downloads".into(),
             computed_hash: None,
             hash_algo: Some("sha256".into()),
+            error_kind: Some("Network".into()),
+            error_message: Some("connection reset".into()),
+            protocol: Protocol::Http,
             created_at: 1,
         }
     }
@@ -82,6 +99,8 @@ pub struct AddOptions {
     pub destination_dir: Option<String>,
     pub expected_hash: Option<String>,
     pub hash_algo: Option<HashAlgorithm>,
+    #[serde(default)]
+    pub kind: SourceKind,
 }
 
 impl AddOptions {
@@ -93,6 +112,7 @@ impl AddOptions {
                 .unwrap_or(default_dir),
             expected_hash: self.expected_hash,
             hash_algo: self.hash_algo,
+            kind: self.kind,
         }
     }
 }
@@ -141,6 +161,8 @@ mod tests {
         assert_eq!(json["state"], "downloading");
         assert_eq!(json["dir"], "C:/Downloads");
         assert_eq!(json["hashAlgo"], "sha256");
+        assert_eq!(json["errorMessage"], "connection reset");
+        assert_eq!(json["protocol"], "http");
         assert!(json.get("total_bytes").is_none());
     }
 
@@ -150,10 +172,28 @@ mod tests {
             destination_dir: Some("C:/dl".into()),
             expected_hash: Some("abc".into()),
             hash_algo: Some(HashAlgorithm::Sha256),
+            kind: SourceKind::Media,
         };
         let json = serde_json::to_value(&options).unwrap();
+        assert_eq!(json["kind"], "media");
         assert_eq!(json["destinationDir"], "C:/dl");
         assert_eq!(json["expectedHash"], "abc");
         assert_eq!(json["hashAlgo"], "sha256");
+    }
+
+    #[test]
+    fn add_options_default_to_automatic_detection() {
+        let options: AddOptions = serde_json::from_str("{}").unwrap();
+        assert_eq!(options.kind, SourceKind::Auto);
+    }
+
+    #[test]
+    fn labels_the_source_of_each_protocol() {
+        assert_eq!(
+            source_label("https://cdn.example.com/a.zip"),
+            "cdn.example.com"
+        );
+        assert_eq!(source_label("magnet:?xt=urn:btih:abc"), "magnet");
+        assert_eq!(source_label("file:///tmp/a.torrent"), "arquivo .torrent");
     }
 }

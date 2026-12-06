@@ -2,7 +2,9 @@ import { useState } from "react";
 
 import { useChunks } from "../../hooks/useChunks";
 import { formatBytes, formatEta, formatSpeed } from "../../lib/format";
+import { runAction } from "../../lib/actions";
 import { ipc } from "../../lib/ipc";
+import { PROTOCOL_NAMES } from "../../lib/sources";
 import { useDownloadsStore } from "../../stores/downloads";
 import type { ChunkView } from "../../types";
 import { UpdateUrlModal } from "../modals/UpdateUrlModal";
@@ -22,11 +24,15 @@ export function InspectorDrawer() {
   const chunks = storedChunks ?? EMPTY_CHUNKS;
   const [updateUrlOpen, setUpdateUrlOpen] = useState(false);
 
-  useChunks(selectedId, download?.state ?? "queued");
+  // Chunks, checksums and URL refreshes only exist for HTTP transfers.
+  const isHttp = download?.protocol === "http";
+  useChunks(selectedId, download?.state ?? "queued", isHttp);
 
   if (!selectedId || !download) {
     return null;
   }
+  const isCompleted = download.state === "completed";
+  const canUpdateUrl = isHttp && !isCompleted && download.state !== "cancelled";
 
   return (
     <aside
@@ -56,6 +62,10 @@ export function InspectorDrawer() {
           <dd className="inspector__url">{download.url}</dd>
         </div>
         <div>
+          <dt>Protocolo</dt>
+          <dd>{PROTOCOL_NAMES[download.protocol]}</dd>
+        </div>
+        <div>
           <dt>Destino</dt>
           <dd>{download.dir}</dd>
         </div>
@@ -75,57 +85,76 @@ export function InspectorDrawer() {
           <dt>ETA</dt>
           <dd>{download.etaSeconds != null ? formatEta(download.etaSeconds) : "—"}</dd>
         </div>
-        <div>
-          <dt>Checksum</dt>
-          <dd>
-            {download.hashAlgo ?? "sha256"} · {download.computedHash ?? download.hashStatus}
-          </dd>
-        </div>
+        {isHttp && (
+          <div>
+            <dt>Checksum</dt>
+            <dd>
+              {download.hashAlgo ?? "sha256"} · {download.computedHash ?? download.hashStatus}
+            </dd>
+          </div>
+        )}
       </dl>
 
-      <div className="inspector__actions">
-        <Button variant="secondary" onClick={() => setUpdateUrlOpen(true)}>
-          Atualizar URL
-        </Button>
-      </div>
+      {download.errorMessage && (
+        <p className="inspector__error" role="status">
+          {download.errorMessage}
+        </p>
+      )}
 
-      <section className="inspector__section">
-        <h3 className="inspector__section-title">Chunks</h3>
-        <ChunkMap chunks={chunks} />
-        <ul className="inspector__chunks">
-          {chunks.map((chunk) => (
-            <li
-              key={chunk.index}
-              className="inspector__chunk telemetry"
-              data-testid="chunk-detail"
-            >
-              <span>#{chunk.index}</span>
-              <span>
-                {formatBytes(chunk.start)}–{formatBytes(chunk.end)}
-              </span>
-              <span>{formatBytes(chunk.downloaded)}</span>
-              <span className={`chunk-status chunk-status--${chunk.status}`}>
-                {chunk.status}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </section>
+      {canUpdateUrl && (
+        <div className="inspector__actions">
+          <Button variant="secondary" onClick={() => setUpdateUrlOpen(true)}>
+            Atualizar URL
+          </Button>
+        </div>
+      )}
 
-      <div className="inspector__actions">
-        <Button variant="secondary" onClick={() => void ipc.openFile(download.id)}>
-          Abrir arquivo
-        </Button>
-        <Button variant="secondary" onClick={() => void ipc.reveal(download.id)}>
-          Abrir pasta
-        </Button>
-      </div>
+      {isHttp && (
+        <section className="inspector__section">
+          <h3 className="inspector__section-title">Chunks</h3>
+          <ChunkMap chunks={chunks} />
+          <ul className="inspector__chunks">
+            {chunks.map((chunk) => (
+              <li
+                key={chunk.index}
+                className="inspector__chunk telemetry"
+                data-testid="chunk-detail"
+              >
+                <span>#{chunk.index}</span>
+                <span>
+                  {formatBytes(chunk.start)}–{formatBytes(chunk.end)}
+                </span>
+                <span>{formatBytes(chunk.downloaded)}</span>
+                <span className={`chunk-status chunk-status--${chunk.status}`}>{chunk.status}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {isCompleted && (
+        <div className="inspector__actions">
+          <Button
+            variant="secondary"
+            onClick={() =>
+              void runAction("Não foi possível abrir o arquivo", () => ipc.openFile(download.id))
+            }
+          >
+            Abrir arquivo
+          </Button>
+          <Button
+            variant="secondary"
+            onClick={() =>
+              void runAction("Não foi possível abrir a pasta", () => ipc.reveal(download.id))
+            }
+          >
+            Abrir pasta
+          </Button>
+        </div>
+      )}
 
       {updateUrlOpen && (
-        <UpdateUrlModal
-          downloadId={download.id}
-          onClose={() => setUpdateUrlOpen(false)}
-        />
+        <UpdateUrlModal downloadId={download.id} onClose={() => setUpdateUrlOpen(false)} />
       )}
     </aside>
   );
