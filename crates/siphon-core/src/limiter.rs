@@ -81,6 +81,15 @@ impl SpeedLimiter {
         }
     }
 
+    /// Bytes per second currently allowed; `None` when unlimited.
+    pub fn limit(&self) -> Option<u64> {
+        self.inner
+            .bucket
+            .lock()
+            .expect("speed limiter poisoned")
+            .limit
+    }
+
     pub fn set_limit(&self, limit: Option<u64>) {
         let limit = normalize(limit);
         {

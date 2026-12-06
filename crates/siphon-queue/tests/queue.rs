@@ -176,6 +176,7 @@ async fn fails_when_expected_hash_mismatches() {
         destination_dir: path,
         expected_hash: Some("0".repeat(64)),
         hash_algo: Some(HashAlgorithm::Sha256),
+        ..AddOptions::new(std::path::PathBuf::new())
     };
     let id = queue.add(url(), options).await.unwrap();
     for _ in 0..100 {
@@ -431,6 +432,7 @@ async fn hash_mismatch_clears_chunks_so_retry_downloads_again() {
         destination_dir: path,
         expected_hash: Some("0".repeat(64)),
         hash_algo: Some(HashAlgorithm::Sha256),
+        ..AddOptions::new(std::path::PathBuf::new())
     };
     let id = queue.add(url(), options).await.unwrap();
     wait_for_state(&db, id, DownloadState::Failed).await;
@@ -449,6 +451,7 @@ async fn rejects_malformed_expected_hashes() {
         destination_dir: path,
         expected_hash: Some("not-a-hash".into()),
         hash_algo: Some(HashAlgorithm::Sha256),
+        ..AddOptions::new(std::path::PathBuf::new())
     };
     assert!(queue.add(url(), options).await.is_err());
     drop(dir);

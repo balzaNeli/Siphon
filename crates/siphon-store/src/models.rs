@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
+use siphon_core::protocol::Protocol;
 use siphon_core::state::DownloadState;
 use siphon_core::types::DownloadId;
 
@@ -30,6 +31,7 @@ pub struct DownloadRecord {
     pub started_at: Option<i64>,
     pub completed_at: Option<i64>,
     pub updated_at: i64,
+    pub protocol: Protocol,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,6 +83,10 @@ pub struct Settings {
     pub clipboard_monitoring: bool,
     pub verify_hash_by_default: bool,
     pub open_folder_on_complete: bool,
+    /// yt-dlp executable; `None` searches the PATH.
+    pub yt_dlp_path: Option<PathBuf>,
+    /// FFmpeg executable; `None` searches the PATH.
+    pub ffmpeg_path: Option<PathBuf>,
 }
 
 impl Default for Settings {
@@ -93,6 +99,8 @@ impl Default for Settings {
             clipboard_monitoring: true,
             verify_hash_by_default: false,
             open_folder_on_complete: true,
+            yt_dlp_path: None,
+            ffmpeg_path: None,
         }
     }
 }
@@ -162,6 +170,12 @@ impl Settings {
         if let Some(value) = patch.open_folder_on_complete {
             self.open_folder_on_complete = value;
         }
+        if let Some(value) = &patch.yt_dlp_path {
+            self.yt_dlp_path = non_blank(value);
+        }
+        if let Some(value) = &patch.ffmpeg_path {
+            self.ffmpeg_path = non_blank(value);
+        }
     }
 }
 
@@ -177,6 +191,17 @@ pub struct SettingsPatch {
     pub clipboard_monitoring: Option<bool>,
     pub verify_hash_by_default: Option<bool>,
     pub open_folder_on_complete: Option<bool>,
+    /// Absent: keep. `null` or blank: search the PATH. Path: use it.
+    #[serde(default, deserialize_with = "present_value")]
+    pub yt_dlp_path: Option<Option<PathBuf>>,
+    #[serde(default, deserialize_with = "present_value")]
+    pub ffmpeg_path: Option<Option<PathBuf>>,
+}
+
+fn non_blank(path: &Option<PathBuf>) -> Option<PathBuf> {
+    path.as_ref()
+        .map(|path| PathBuf::from(path.to_string_lossy().trim()))
+        .filter(|path| !path.as_os_str().is_empty())
 }
 
 fn default_download_dir() -> PathBuf {

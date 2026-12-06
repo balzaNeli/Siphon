@@ -15,10 +15,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::Serialize;
-use siphon_core::engine::DownloadEngine;
 use siphon_core::hash::HashAlgorithm;
 use siphon_core::limiter::SpeedLimiter;
+use siphon_core::protocol::{is_supported_scheme, Protocol, SourceKind};
 use siphon_core::retry::EngineError;
+use siphon_core::router::EngineRouter;
 use siphon_core::state::DownloadState;
 use siphon_core::types::DownloadId;
 use siphon_store::db::{Database, StoreError};
@@ -61,6 +62,7 @@ pub struct AddOptions {
     pub destination_dir: PathBuf,
     pub expected_hash: Option<String>,
     pub hash_algo: Option<HashAlgorithm>,
+    pub kind: SourceKind,
 }
 
 impl AddOptions {
@@ -69,6 +71,7 @@ impl AddOptions {
             destination_dir,
             expected_hash: None,
             hash_algo: None,
+            kind: SourceKind::Auto,
         }
     }
 }
@@ -104,7 +107,7 @@ pub enum QueueEvent {
 }
 
 pub struct QueueManager {
-    engine: Arc<dyn DownloadEngine>,
+    engines: EngineRouter,
     db: Arc<Database>,
     config: QueueConfig,
     limiter: Arc<SpeedLimiter>,
@@ -121,7 +124,7 @@ pub struct QueueManager {
 
 impl QueueManager {
     pub fn new(
-        engine: Arc<dyn DownloadEngine>,
+        engines: impl Into<EngineRouter>,
         db: Arc<Database>,
         config: QueueConfig,
         limiter: Arc<SpeedLimiter>,
@@ -130,7 +133,7 @@ impl QueueManager {
         let (events_tx, _) = broadcast::channel(256);
         let max_active = usize::from(config.max_active_downloads.max(1));
         Self {
-            engine,
+            engines: engines.into(),
             db,
             config,
             limiter,
@@ -175,12 +178,17 @@ impl QueueManager {
     }
 
     pub async fn add(&self, url: Url, options: AddOptions) -> Result<DownloadId, QueueError> {
-        if !matches!(url.scheme(), "http" | "https") {
+        if !is_supported_scheme(&url) {
             return Err(QueueError::InvalidUrl(url.to_string()));
         }
         let (expected_hash, hash_algo) =
             normalize_expected_hash(options.expected_hash, options.hash_algo)?;
-        let probed = self.engine.probe(&url).await?;
+        let probed = self.engines.probe(&url, options.kind).await?;
+        if probed.protocol != Protocol::Http && expected_hash.is_some() {
+            return Err(QueueError::InvalidHash(
+                "o checksum só pode ser conferido em downloads HTTP".into(),
+            ));
+        }
         std::fs::create_dir_all(&options.destination_dir)?;
         let raw_name = probed
             .filename
@@ -201,7 +209,7 @@ impl QueueManager {
             url: url.to_string(),
             final_url: Some(probed.final_url.to_string()),
             dir: options.destination_dir,
-            category: files::categorize(&filename).to_string(),
+            category: files::categorize(probed.protocol, &filename).to_string(),
             filename,
             size_bytes: probed.total_bytes,
             downloaded_bytes: 0,
@@ -220,6 +228,7 @@ impl QueueManager {
             started_at: None,
             completed_at: None,
             updated_at: now,
+            protocol: probed.protocol,
         };
         self.db.insert_download(&record)?;
         drop(_naming);

@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use siphon_core::engine::{DownloadEngine, EngineEvent};
 use siphon_core::http::engine::HttpDownloadEngine;
+use siphon_core::protocol::Protocol;
 use siphon_core::retry::ErrorKind;
 use siphon_core::state::DownloadState;
 use siphon_core::types::{DownloadSpec, DownloadTask};
@@ -19,6 +20,7 @@ fn spec(server: &TestServer, path: &str, dir: &std::path::Path) -> DownloadSpec 
         filename: "file.bin".to_string(),
         // 0 = use the engine's default connection count.
         connections: 0,
+        protocol: Protocol::Http,
     }
 }
 

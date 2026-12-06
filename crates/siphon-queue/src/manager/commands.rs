@@ -2,6 +2,7 @@
 
 use std::time::{Duration, Instant};
 
+use siphon_core::protocol::Protocol;
 use siphon_core::state::DownloadState;
 use siphon_core::types::DownloadId;
 use url::Url;
@@ -79,6 +80,11 @@ impl QueueManager {
             return Err(QueueError::InvalidUrl(url.to_string()));
         }
         let record = self.record(id)?;
+        if record.protocol != Protocol::Http {
+            return Err(QueueError::InvalidState(
+                "only HTTP downloads can change their url".into(),
+            ));
+        }
         if matches!(
             record.state,
             DownloadState::Completed | DownloadState::Cancelled

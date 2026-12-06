@@ -1,17 +1,16 @@
 use std::str::FromStr;
 
-use std::path::Path;
-
 use rusqlite::{named_params, params, Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
+use siphon_core::protocol::Protocol;
 use siphon_core::retry::EngineError;
 use siphon_core::state::{DownloadState, InvalidTransition};
 
 use crate::db::{now_ms, Database, StoreError};
 use crate::models::DownloadRecord;
 
-const COLUMNS: &str = "id, url, final_url, dir, filename, category, size_bytes, downloaded_bytes, etag, last_modified, supports_ranges, connections, state, error_kind, error_message, expected_hash, hash_algo, computed_hash, hash_status, created_at, started_at, completed_at, updated_at";
+const COLUMNS: &str = "id, url, final_url, dir, filename, category, size_bytes, downloaded_bytes, etag, last_modified, supports_ranges, connections, state, error_kind, error_message, expected_hash, hash_algo, computed_hash, hash_status, created_at, started_at, completed_at, updated_at, protocol";
 
 impl Database {
     pub fn insert_download(&self, record: &DownloadRecord) -> Result<(), StoreError> {
@@ -22,7 +21,7 @@ impl Database {
                         :id, :url, :final_url, :dir, :filename, :category, :size_bytes, :downloaded_bytes,
                         :etag, :last_modified, :supports_ranges, :connections, :state, :error_kind, :error_message,
                         :expected_hash, :hash_algo, :computed_hash, :hash_status, :created_at, :started_at,
-                        :completed_at, :updated_at)"
+                        :completed_at, :updated_at, :protocol)"
                 ),
                 named_params! {
                     ":id": record.id.to_string(),
@@ -48,6 +47,7 @@ impl Database {
                     ":started_at": record.started_at,
                     ":completed_at": record.completed_at,
                     ":updated_at": record.updated_at,
+                    ":protocol": record.protocol.as_str(),
                 },
             )?;
             Ok(())
@@ -119,115 +119,6 @@ impl Database {
         })
     }
 
-    /// Records when the first byte arrived; later calls keep the original time.
-    pub fn mark_started(&self, id: Uuid) -> Result<(), StoreError> {
-        self.with_conn(|conn| {
-            conn.execute(
-                "UPDATE downloads SET started_at = COALESCE(started_at, ?2) WHERE id = ?1",
-                params![id.to_string(), now_ms()],
-            )?;
-            Ok(())
-        })
-    }
-
-    pub fn update_download_filename(&self, id: Uuid, filename: &str) -> Result<(), StoreError> {
-        self.with_conn(|conn| {
-            let changed = conn.execute(
-                "UPDATE downloads SET filename = ?2, updated_at = ?3 WHERE id = ?1",
-                params![id.to_string(), filename, now_ms()],
-            )?;
-            if changed == 0 {
-                return Err(StoreError::NotFound);
-            }
-            Ok(())
-        })
-    }
-
-    /// Whether an unfinished download already owns `filename` in `dir`, even if its file
-    /// does not exist yet.
-    pub fn filename_reserved(&self, dir: &Path, filename: &str) -> Result<bool, StoreError> {
-        self.with_conn(|conn| {
-            Ok(conn
-                .query_row(
-                    "SELECT 1 FROM downloads WHERE dir = ?1 AND filename = ?2
-                       AND state NOT IN ('completed', 'cancelled') LIMIT 1",
-                    params![dir.to_string_lossy(), filename],
-                    |_| Ok(()),
-                )
-                .optional()?
-                .is_some())
-        })
-    }
-
-    pub fn update_download_progress(
-        &self,
-        id: Uuid,
-        downloaded: u64,
-        updated_at: i64,
-    ) -> Result<(), StoreError> {
-        self.with_conn(|conn| {
-            let changed = conn.execute(
-                "UPDATE downloads SET downloaded_bytes = ?2, updated_at = ?3 WHERE id = ?1",
-                params![id.to_string(), downloaded, updated_at],
-            )?;
-            if changed == 0 {
-                return Err(StoreError::NotFound);
-            }
-            Ok(())
-        })
-    }
-
-    pub fn update_download_url(&self, id: Uuid, url: &str) -> Result<(), StoreError> {
-        self.with_conn(|conn| {
-            let changed = conn.execute(
-                "UPDATE downloads SET url = ?2, updated_at = ?3 WHERE id = ?1",
-                params![id.to_string(), url, now_ms()],
-            )?;
-            if changed == 0 {
-                return Err(StoreError::NotFound);
-            }
-            Ok(())
-        })
-    }
-
-    pub fn set_download_metadata(
-        &self,
-        id: Uuid,
-        etag: Option<&str>,
-        last_modified: Option<&str>,
-        size_bytes: Option<u64>,
-        supports_ranges: bool,
-    ) -> Result<(), StoreError> {
-        self.with_conn(|conn| {
-            let changed = conn.execute(
-                "UPDATE downloads SET etag = ?2, last_modified = ?3, size_bytes = ?4, supports_ranges = ?5, updated_at = ?6 WHERE id = ?1",
-                params![id.to_string(), etag, last_modified, size_bytes, supports_ranges, now_ms()],
-            )?;
-            if changed == 0 {
-                return Err(StoreError::NotFound);
-            }
-            Ok(())
-        })
-    }
-
-    pub fn set_hash_result(
-        &self,
-        id: Uuid,
-        computed: Option<&str>,
-        status: &str,
-    ) -> Result<(), StoreError> {
-        self.with_conn(|conn| {
-            let changed = conn.execute(
-                "UPDATE downloads SET computed_hash = ?2, hash_status = ?3, updated_at = ?4 WHERE id = ?1",
-                params![id.to_string(), computed, status, now_ms()],
-            )?;
-            if changed == 0 {
-                return Err(StoreError::NotFound);
-            }
-            Ok(())
-        })
-    }
-
     /// Clears progress and chunks so the download can start over from zero.
     pub fn reset_download(&self, id: Uuid) -> Result<(), StoreError> {
         self.with_conn_mut(|conn| {
@@ -294,6 +185,10 @@ fn map_download(row: &Row<'_>) -> rusqlite::Result<DownloadRecord> {
     let id = Uuid::parse_str(&id).map_err(conversion_error)?;
     let state: String = row.get("state")?;
     let state = DownloadState::from_str(&state).map_err(conversion_error)?;
+    let protocol: String = row.get("protocol")?;
+    let protocol = Protocol::from_str(&protocol).map_err(|error| {
+        conversion_error(std::io::Error::new(std::io::ErrorKind::InvalidData, error))
+    })?;
     Ok(DownloadRecord {
         id,
         url: row.get("url")?,
@@ -318,6 +213,7 @@ fn map_download(row: &Row<'_>) -> rusqlite::Result<DownloadRecord> {
         started_at: row.get("started_at")?,
         completed_at: row.get("completed_at")?,
         updated_at: row.get("updated_at")?,
+        protocol,
     })
 }
 

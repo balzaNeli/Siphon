@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use url::Url;
 
 use crate::chunk::ChunkRange;
+use crate::protocol::Protocol;
 
 pub type DownloadId = uuid::Uuid;
 
@@ -11,8 +12,10 @@ pub struct DownloadSpec {
     pub id: DownloadId,
     pub url: Url,
     pub destination_dir: PathBuf,
+    /// File (HTTP) or working folder (torrent, media) the engine writes to.
     pub filename: String,
     pub connections: u16,
+    pub protocol: Protocol,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,6 +26,9 @@ pub struct Probe {
     pub supports_ranges: bool,
     pub etag: Option<String>,
     pub last_modified: Option<String>,
+    /// Media type the server answered with, when it said one.
+    pub content_type: Option<String>,
+    pub protocol: Protocol,
 }
 
 /// A byte range `[start, end)` of a download.
