@@ -56,6 +56,12 @@ export function App() {
     };
   }, []);
 
+  useEffect(() => {
+    const suppressContextMenu = (event: MouseEvent) => event.preventDefault();
+    window.addEventListener("contextmenu", suppressContextMenu);
+    return () => window.removeEventListener("contextmenu", suppressContextMenu);
+  }, []);
+
   useKeyboardShortcuts({
     onAddUrl: () => setAddUrlOpen(true),
     onDelete: setDeleteId,

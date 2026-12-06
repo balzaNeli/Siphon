@@ -32,6 +32,34 @@ button {
   cursor: default;
 }
 
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-hairline-strong) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 2px solid var(--color-canvas-soft);
+  border-radius: var(--radius-full);
+  background: var(--color-hairline-strong);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-ink-muted);
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
 input {
   user-select: text;
 }

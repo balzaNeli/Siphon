@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, vi } from "vitest";
 
@@ -27,6 +27,12 @@ it("renders the four shell regions", async () => {
     expect(screen.getByTestId(id)).toBeInTheDocument();
   }
   await waitFor(() => expect(mocks.listDownloads).toHaveBeenCalled());
+});
+
+it("suppresses the webview context menu", () => {
+  render(<App />);
+  const notCancelled = fireEvent.contextMenu(window);
+  expect(notCancelled).toBe(false);
 });
 
 it("opens settings from the toolbar", async () => {
