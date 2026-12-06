@@ -6,9 +6,11 @@ use url::Url;
 use uuid::Uuid;
 
 use siphon_core::state::DownloadState;
+use siphon_media::{ToolPaths, ToolStatus};
 use siphon_store::models::{DownloadRecord, Settings, SettingsPatch};
 
 use crate::dto::{AddOptions, ChunkView, DownloadView};
+use crate::source::parse_source;
 use crate::state::AppState;
 
 type CommandResult<T> = Result<T, String>;
@@ -36,7 +38,7 @@ pub async fn download_add(
     url: String,
     options: Option<AddOptions>,
 ) -> CommandResult<DownloadView> {
-    let url = Url::parse(url.trim()).map_err(message)?;
+    let url = parse_source(&url)?;
     let settings = state.queue.settings().map_err(message)?;
     let options = options
         .unwrap_or_default()
@@ -180,5 +182,15 @@ pub async fn settings_set(
     state
         .clipboard_monitoring
         .store(settings.clipboard_monitoring, Ordering::SeqCst);
+    state.media.configure(ToolPaths {
+        yt_dlp: settings.yt_dlp_path.clone(),
+        ffmpeg: settings.ffmpeg_path.clone(),
+    });
     Ok(settings)
+}
+
+/// Whether yt-dlp and FFmpeg were found, and their versions.
+#[tauri::command]
+pub async fn tools_status(state: State<'_, AppState>) -> CommandResult<ToolStatus> {
+    Ok(state.media.status().await)
 }
