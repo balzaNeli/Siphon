@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-07
+
+### Added
+
+- Animated UI micro-interactions from react-bits: `BlurText`, `CountUp`, `ShinyText` and `SpotlightCard`.
+- Drag-and-drop overlay for adding downloads, with drop-path helpers, clipboard utilities and copy buttons.
+- Attention badges and a document-visibility hook so the UI pauses work while the window is hidden.
+
+### Changed
+
+- Refreshed application icons, README and the site design reference.
+
+### Fixed
+
+- Queue tests no longer use the deprecated `fetch_update`.
+
 ## [0.2.0] - 2026-12-06
 
 ### Added
