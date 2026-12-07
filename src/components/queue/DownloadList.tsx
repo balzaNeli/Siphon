@@ -9,7 +9,11 @@ import { EmptyState } from "./EmptyState";
 
 const ROW_HEIGHT = 84;
 
-export function DownloadList() {
+interface DownloadListProps {
+  onAddUrl?: () => void;
+}
+
+export function DownloadList({ onAddUrl }: DownloadListProps) {
   const parentRef = useRef<HTMLDivElement>(null);
   const downloads = useDownloadsStore(useShallow(visibleDownloads));
   const selectedId = useDownloadsStore((state) => state.selectedId);
@@ -23,7 +27,7 @@ export function DownloadList() {
   });
 
   if (downloads.length === 0) {
-    return <EmptyState />;
+    return <EmptyState onAddUrl={onAddUrl} />;
   }
 
   return (

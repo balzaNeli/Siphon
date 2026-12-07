@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { InspectorDrawer } from "./components/inspector/InspectorDrawer";
+import { DropOverlay } from "./components/DropOverlay";
 import { Sidebar } from "./components/layout/Sidebar";
 import { StatusBar } from "./components/layout/StatusBar";
 import { TitleBar } from "./components/layout/TitleBar";
@@ -85,6 +86,19 @@ export function App() {
     enabled: addUrl === null && !deleteId && !settingsOpen,
   });
 
+  // Dropped links and files go straight to the queue; YouTube still needs a format.
+  const enqueueSources = (sources: string[]) => {
+    for (const source of sources) {
+      if (isYouTubeUrl(source)) {
+        setAddUrl(source);
+        continue;
+      }
+      void runAction("Falha ao adicionar", () =>
+        useDownloadsStore.getState().addDownload(source),
+      );
+    }
+  };
+
   return (
     <div className="app-shell">
       <TitleBar />
@@ -95,7 +109,7 @@ export function App() {
       <div className="app-body">
         <Sidebar />
         <main className="queue-canvas" data-testid="queue-canvas">
-          <DownloadList />
+          <DownloadList onAddUrl={() => setAddUrl("")} />
         </main>
         <InspectorDrawer />
       </div>
@@ -139,6 +153,7 @@ export function App() {
       )}
 
       <ToastViewport />
+      <DropOverlay onSources={enqueueSources} />
     </div>
   );
 }

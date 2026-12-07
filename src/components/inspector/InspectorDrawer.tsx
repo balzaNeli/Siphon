@@ -9,7 +9,9 @@ import { useDownloadsStore } from "../../stores/downloads";
 import type { ChunkView } from "../../types";
 import { UpdateUrlModal } from "../modals/UpdateUrlModal";
 import { ChunkMap } from "../queue/ChunkMap";
+import { AttentionBadge } from "../ui/AttentionBadge";
 import { Button } from "../ui/Button";
+import { CopyButton } from "../ui/CopyButton";
 
 const EMPTY_CHUNKS: ChunkView[] = [];
 
@@ -42,6 +44,7 @@ export function InspectorDrawer() {
     >
       <header className="inspector__header">
         <h2 className="inspector__title">{download.filename}</h2>
+        <AttentionBadge state={download.state} />
         <Button
           variant="ghost"
           aria-label="Fechar detalhes"
@@ -59,7 +62,10 @@ export function InspectorDrawer() {
       <dl className="inspector__grid telemetry">
         <div>
           <dt>URL</dt>
-          <dd className="inspector__url">{download.url}</dd>
+          <dd className="inspector__url">
+            <span className="inspector__value">{download.url}</span>
+            <CopyButton value={download.url} label="Copiar URL" />
+          </dd>
         </div>
         <div>
           <dt>Protocolo</dt>
@@ -88,8 +94,13 @@ export function InspectorDrawer() {
         {isHttp && (
           <div>
             <dt>Checksum</dt>
-            <dd>
-              {download.hashAlgo ?? "sha256"} · {download.computedHash ?? download.hashStatus}
+            <dd className="inspector__hash">
+              <span className="inspector__value">
+                {download.hashAlgo ?? "sha256"} · {download.computedHash ?? download.hashStatus}
+              </span>
+              {download.computedHash && (
+                <CopyButton value={download.computedHash} label="Copiar checksum" />
+              )}
             </dd>
           </div>
         )}

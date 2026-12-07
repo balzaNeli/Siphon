@@ -970,6 +970,9 @@ fieldset.options-panel {
 
 .chunk-segment {
   height: 100%;
+  transition:
+    width 220ms ease,
+    background-color 220ms ease;
 }
 
 .inspector__chunks {
@@ -1016,4 +1019,174 @@ fieldset.options-panel {
 
 .segment-pending {
   background: var(--color-hairline-strong);
+}
+
+/* React Bits: interactive empty state */
+.empty-state--interactive {
+  gap: var(--space-lg);
+  padding: var(--space-xl);
+}
+
+.empty-state__cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: min(760px, 100%);
+  gap: var(--space-md);
+  text-align: left;
+}
+
+.empty-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  color: var(--color-ink);
+  cursor: default;
+}
+
+.empty-card[role="button"] {
+  cursor: pointer;
+}
+
+.empty-card[role="button"]:focus-visible {
+  outline: 2px solid var(--color-signal);
+  outline-offset: 2px;
+}
+
+.empty-card__eyebrow {
+  color: var(--color-ink);
+  font-size: var(--font-body-size);
+  font-weight: 600;
+  letter-spacing: -0.1px;
+}
+
+.empty-card__hint {
+  color: var(--color-signal);
+  font-family: var(--font-family);
+  font-size: var(--font-micro-size);
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+}
+
+.empty-card__description {
+  color: var(--color-ink-muted);
+  font-size: var(--font-micro-size);
+  line-height: 1.35;
+}
+
+.empty-card__metric {
+  color: var(--color-signal);
+  font-size: var(--font-display-size);
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+/* React Bits: window-wide drag & drop */
+.drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: grid;
+  place-items: center;
+  padding: var(--space-xl);
+  background: rgba(16, 18, 22, 0.9);
+  pointer-events: none;
+}
+
+.drop-overlay__zone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  gap: var(--space-sm);
+  border: 2px dotted var(--color-signal);
+  border-radius: var(--radius-lg);
+  background: rgba(56, 189, 248, 0.04);
+  color: var(--color-ink);
+}
+
+.drop-overlay__title {
+  font-size: var(--font-title-size);
+  font-weight: 600;
+  letter-spacing: -0.3px;
+}
+
+.drop-overlay__hint {
+  color: var(--color-ink-soft);
+  font-size: var(--font-micro-size);
+}
+
+/* Attention badges (ShinyText) */
+.attention-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-xxs) var(--space-xs);
+  border-radius: var(--radius-xs);
+  font-size: var(--font-micro-size);
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+}
+
+.attention-badge--success {
+  background: rgba(16, 185, 129, 0.12);
+}
+
+.attention-badge--warning {
+  background: rgba(245, 158, 11, 0.12);
+}
+
+/* Copy feedback in the inspector */
+.inspector__url,
+.inspector__hash {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+}
+
+.inspector__value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.copy-button {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 var(--space-xs);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-xs);
+  background: var(--color-surface);
+  color: var(--color-ink-soft);
+  font-size: var(--font-micro-size);
+  font-weight: 600;
+}
+
+.copy-button:hover {
+  background: var(--color-surface-raised);
+  color: var(--color-ink);
+}
+
+.copy-button__done {
+  color: var(--color-success);
+}
+
+@media (max-width: 720px) {
+  .empty-state__cards {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chunk-segment,
+  .progress-fill,
+  .copy-button,
+  .copy-button__done {
+    transition: none !important;
+    animation: none !important;
+  }
 }

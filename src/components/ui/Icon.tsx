@@ -14,6 +14,7 @@ const PATHS = {
   other:
     "M3 7a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm5 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm5 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z",
   settings: "M2 4h6v2H2zm8-1h4v4h-4zM2 10h4v2H2zm6-1h6v4H8z",
+  copy: "M4 1h8v2H6v6H4zM2 4h8v11H2zm2 2v7h4V6z",
 } as const;
 
 export type IconName = keyof typeof PATHS;

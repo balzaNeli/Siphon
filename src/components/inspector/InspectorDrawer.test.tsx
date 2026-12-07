@@ -1,4 +1,5 @@
 import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, vi } from "vitest";
 
 import { useDownloadsStore } from "../../stores/downloads";
@@ -8,6 +9,10 @@ import { InspectorDrawer } from "./InspectorDrawer";
 
 afterEach(() => {
   vi.restoreAllMocks();
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: undefined,
+  });
 });
 
 it("draws proportional chunk segments with status classes", () => {
@@ -98,4 +103,39 @@ it("hides http-only details for a torrent", () => {
   expect(screen.queryByRole("button", { name: "Atualizar URL" })).not.toBeInTheDocument();
   expect(screen.queryByText("Checksum")).not.toBeInTheDocument();
   expect(screen.queryByText("Chunks")).not.toBeInTheDocument();
+});
+
+it("copies the url and the checksum with visible feedback", async () => {
+  mockIpc();
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText },
+  });
+  useDownloadsStore.setState({
+    items: { d1: downloadFixture({ computedHash: "abc123", hashAlgo: "sha256" }) },
+    order: ["d1"],
+    selectedId: "d1",
+    chunksById: {},
+  });
+  render(<InspectorDrawer />);
+
+  await userEvent.click(screen.getByRole("button", { name: "Copiar URL" }));
+  expect(writeText).toHaveBeenCalledWith("https://example.com/file.zip");
+
+  await userEvent.click(screen.getByRole("button", { name: "Copiar checksum" }));
+  expect(writeText).toHaveBeenCalledWith("abc123");
+  expect((await screen.findAllByText("Copiado")).length).toBeGreaterThan(0);
+});
+
+it("flags a running hash verification", () => {
+  mockIpc();
+  useDownloadsStore.setState({
+    items: { d1: downloadFixture({ state: "verifying" }) },
+    order: ["d1"],
+    selectedId: "d1",
+    chunksById: {},
+  });
+  render(<InspectorDrawer />);
+  expect(screen.getByText("Verifying SHA-256")).toBeInTheDocument();
 });
