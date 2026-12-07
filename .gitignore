@@ -6,7 +6,7 @@ target/
 # Tauri
 src-tauri/target/
 src-tauri/gen/schemas/
-
+README INSPIRACAO.md
 # Node / frontend
 node_modules/
 dist/
