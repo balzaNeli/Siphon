@@ -15,6 +15,9 @@ export type Protocol = "http" | "torrent" | "media";
 /** `auto` lets the backend decide; `media` captures a page's video with yt-dlp. */
 export type SourceKind = "auto" | "media";
 
+/** What a media capture produces: video in MP4 or audio in MP3. */
+export type MediaFormat = "mp4" | "mp3";
+
 export interface DownloadView {
   id: string;
   filename: string;
@@ -34,6 +37,7 @@ export interface DownloadView {
   errorKind: string | null;
   errorMessage: string | null;
   protocol: Protocol;
+  mediaFormat: MediaFormat | null;
   createdAt: number;
 }
 
@@ -95,6 +99,7 @@ export interface AddOptions {
   expectedHash?: string;
   hashAlgo?: "sha256" | "md5";
   kind?: SourceKind;
+  mediaFormat?: MediaFormat;
 }
 
 export interface ToolInfo {

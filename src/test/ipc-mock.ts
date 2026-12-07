@@ -30,6 +30,7 @@ export function downloadFixture(
     errorKind: null,
     errorMessage: null,
     protocol: "http",
+    mediaFormat: null,
     createdAt: 1,
     ...overrides,
   };

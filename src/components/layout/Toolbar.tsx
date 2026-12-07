@@ -2,13 +2,14 @@ import { useState } from "react";
 
 import { reportError, runAction } from "../../lib/actions";
 import { ipc } from "../../lib/ipc";
-import { INVALID_SOURCE, isValidSource } from "../../lib/sources";
+import { INVALID_SOURCE, isValidSource, isYouTubeUrl } from "../../lib/sources";
 import { useDownloadsStore } from "../../stores/downloads";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 
 interface ToolbarProps {
-  onAddUrl: () => void;
+  /** Opens the add dialog, prefilled with `url` when given. */
+  onAddUrl: (url?: string) => void;
   onOpenSettings: () => void;
 }
 
@@ -31,6 +32,12 @@ export function Toolbar({ onAddUrl, onOpenSettings }: ToolbarProps) {
       reportError("URL inválida", INVALID_SOURCE);
       return;
     }
+    // A YouTube video still needs its format (MP4 or MP3): ask in the dialog.
+    if (isYouTubeUrl(url)) {
+      onAddUrl(url);
+      setQuickUrl("");
+      return;
+    }
     if (await runAction("Falha ao adicionar", () => useDownloadsStore.getState().addDownload(url))) {
       setQuickUrl("");
     }
@@ -48,7 +55,7 @@ export function Toolbar({ onAddUrl, onOpenSettings }: ToolbarProps) {
 
   return (
     <div className="toolbar" data-testid="toolbar">
-      <Button variant="primary" onClick={onAddUrl}>
+      <Button variant="primary" onClick={() => onAddUrl()}>
         Adicionar URL
       </Button>
       <Button variant="secondary" onClick={() => void runAction("Não foi possível pausar todos", ipc.pauseAll)}>

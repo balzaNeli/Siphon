@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `EngineRouter` dispatching downloads by protocol; downloads now record their protocol (database migration v2).
 - Settings for the yt-dlp and FFmpeg paths, with the detected versions shown.
 - UI: protocol badges, Torrents and Streams categories, a `.torrent` picker and magnet links in the add dialog, quick add and clipboard monitoring.
+- MP4 or MP3 for media captures: a YouTube link (pasted, typed in quick add or copied) opens the add dialog with a "Formato" choice, "Vídeo (MP4)" by default. MP3 extracts the audio and needs FFmpeg; the choice is stored (migration v3) so a resumed capture produces the same file.
 - "Limpar finalizados" toolbar button: removes completed and cancelled downloads from the list while keeping their files on disk (failed ones stay, so they can be retried).
 
 ### Fixed

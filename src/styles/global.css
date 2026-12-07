@@ -838,6 +838,12 @@ fieldset.options-panel {
   font-size: 12px;
 }
 
+.field__hint {
+  margin: 0;
+  color: var(--color-ink-muted);
+  font-size: 12px;
+}
+
 /* Inspector */
 .inspector {
   display: flex;

@@ -59,3 +59,17 @@ it("disables clearing when nothing has finished", () => {
   renderToolbar();
   expect(screen.getByRole("button", { name: "Limpar finalizados" })).toBeDisabled();
 });
+
+it("opens the add dialog for a YouTube link typed in the quick field", async () => {
+  const mocks = mockIpc();
+  const onAddUrl = vi.fn();
+  useDownloadsStore.setState({ items: {}, order: [] });
+  render(<Toolbar onAddUrl={onAddUrl} onOpenSettings={() => {}} />);
+
+  const quick = screen.getByLabelText("URL rápida");
+  await userEvent.type(quick, "https://www.youtube.com/watch?v=abc{Enter}");
+
+  expect(onAddUrl).toHaveBeenCalledWith("https://www.youtube.com/watch?v=abc");
+  expect(mocks.addDownload).not.toHaveBeenCalled();
+  expect(quick).toHaveValue("");
+});

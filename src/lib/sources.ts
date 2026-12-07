@@ -32,3 +32,29 @@ export function isValidSource(text: string): boolean {
 export function isTorrentSource(text: string): boolean {
   return isMagnet(text) || isTorrentPath(text) || /^https?:\/\/\S+\.torrent$/i.test(text);
 }
+
+const YOUTUBE_HOSTS = new Set(["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"]);
+
+/** A single YouTube video (watch, shorts, live or a youtu.be short link). */
+export function isYouTubeUrl(text: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    return false;
+  }
+  const host = url.hostname.toLowerCase();
+  if (host === "youtu.be") {
+    return url.pathname.length > 1;
+  }
+  if (!YOUTUBE_HOSTS.has(host)) {
+    return false;
+  }
+  return (
+    (url.pathname === "/watch" && url.searchParams.has("v")) ||
+    /^\/(shorts|live)\/[^/]+/.test(url.pathname)
+  );
+}
