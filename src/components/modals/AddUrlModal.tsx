@@ -2,11 +2,17 @@ import { useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 
 import { errorText, reportError } from "../../lib/actions";
-import { INVALID_SOURCE, isTorrentSource, isValidSource } from "../../lib/sources";
+import {
+  INVALID_SOURCE,
+  isTorrentSource,
+  isValidSource,
+  isYouTubeUrl,
+} from "../../lib/sources";
 import { useDownloadsStore } from "../../stores/downloads";
 import type { AddOptions, SourceKind } from "../../types";
 import { Button } from "../ui/Button";
 import { Modal } from "../ui/Modal";
+import { type FormatChoice, MediaFormatField } from "./MediaFormatField";
 
 const HASH_LENGTH = { sha256: 64, md5: 32 } as const;
 
@@ -28,23 +34,30 @@ export function normalizeHash(
 interface AddUrlModalProps {
   open: boolean;
   onClose: () => void;
+  /** Prefills the URL, e.g. a YouTube link that still needs a format. */
+  initialUrl?: string;
 }
 
-export function AddUrlModal({ open, onClose }: AddUrlModalProps) {
-  const [url, setUrl] = useState("");
+export function AddUrlModal({ open, onClose, initialUrl = "" }: AddUrlModalProps) {
+  const [url, setUrl] = useState(initialUrl);
   const [error, setError] = useState<string | null>(null);
   const [showOptions, setShowOptions] = useState(false);
   const [destinationDir, setDestinationDir] = useState("");
   const [expectedHash, setExpectedHash] = useState("");
   const [hashAlgo, setHashAlgo] = useState<"sha256" | "md5">("sha256");
   const [kind, setKind] = useState<SourceKind>("auto");
+  // null until the user picks one: YouTube defaults to MP4, other captures to "best".
+  const [formatChoice, setFormatChoice] = useState<FormatChoice | null>(null);
 
   if (!open) {
     return null;
   }
 
+  const youtube = isYouTubeUrl(url.trim());
+  const isCapture = youtube || kind === "media";
+  const format: FormatChoice = formatChoice ?? (youtube ? "mp4" : "best");
   // Torrents verify every piece and captures have no reference file: no checksum.
-  const acceptsChecksum = kind === "auto" && !isTorrentSource(url.trim());
+  const acceptsChecksum = !isCapture && !isTorrentSource(url.trim());
 
   const pickTorrent = async () => {
     try {
@@ -79,8 +92,11 @@ export function AddUrlModal({ open, onClose }: AddUrlModalProps) {
       return;
     }
     const options: AddOptions = {};
-    if (kind === "media") {
+    if (isCapture) {
       options.kind = "media";
+      if (format !== "best") {
+        options.mediaFormat = format;
+      }
     }
     if (destinationDir.trim()) {
       options.destinationDir = destinationDir.trim();
@@ -130,6 +146,8 @@ export function AddUrlModal({ open, onClose }: AddUrlModalProps) {
           </Button>
         </div>
       </div>
+
+      {isCapture && <MediaFormatField value={format} onChange={setFormatChoice} />}
 
       <button
         type="button"

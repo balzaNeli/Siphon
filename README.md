@@ -16,7 +16,7 @@ Siphon is a desktop download manager for Windows and Linux built around a Rust t
 - **Expired URL recovery**: replace the source URL and keep every downloaded chunk.
 - **Integrity verification** with SHA-256 / MD5 on completion.
 - **BitTorrent and magnet links** through an embedded [librqbit](https://github.com/ikatson/rqbit) session, driven by the same queue, pause/resume and speed limit as HTTP downloads.
-- **Video and stream capture** with [yt-dlp](https://github.com/yt-dlp/yt-dlp) (and FFmpeg to merge separate video/audio tracks): paste a page URL and Siphon captures the media it finds.
+- **Video and stream capture** with [yt-dlp](https://github.com/yt-dlp/yt-dlp) (and FFmpeg to merge separate video/audio tracks): paste a page URL and Siphon captures the media it finds. For YouTube links you choose **MP4 (video)** or **MP3 (audio only, needs FFmpeg)**.
 - **Clipboard monitoring** that offers the detected URL instead of downloading it silently.
 - **System tray**: closing the window keeps the engine and the clipboard watcher running.
 - **Low-latency dark interface** with batched telemetry (5-10 Hz), virtualized queue, per-connection chunk map and an inspector drawer.

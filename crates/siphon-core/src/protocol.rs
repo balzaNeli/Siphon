@@ -55,6 +55,46 @@ pub enum SourceKind {
     Media,
 }
 
+/// The file a media capture should produce. Without one, yt-dlp keeps the best
+/// quality in whatever container it picks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MediaFormat {
+    /// Video with audio, in an MP4 container.
+    Mp4,
+    /// Audio only, converted to MP3 (needs FFmpeg).
+    Mp3,
+}
+
+impl MediaFormat {
+    pub const ALL: [MediaFormat; 2] = [Self::Mp4, Self::Mp3];
+
+    /// Also the file extension the capture ends with.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Mp4 => "mp4",
+            Self::Mp3 => "mp3",
+        }
+    }
+}
+
+impl fmt::Display for MediaFormat {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for MediaFormat {
+    type Err = String;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::ALL
+            .into_iter()
+            .find(|format| format.as_str() == value)
+            .ok_or_else(|| format!("unknown media format: {value}"))
+    }
+}
+
 /// The protocol a URL implies by itself, before asking any server.
 pub fn detect_protocol(url: &Url) -> Protocol {
     if url.scheme() == "magnet" || is_torrent_file(url) {
@@ -96,6 +136,19 @@ mod tests {
             assert_eq!(protocol.as_str().parse::<Protocol>(), Ok(protocol));
         }
         assert!("ftp".parse::<Protocol>().is_err());
+    }
+
+    #[test]
+    fn media_formats_round_trip_through_their_names() {
+        for format in MediaFormat::ALL {
+            assert_eq!(format.as_str().parse::<MediaFormat>(), Ok(format));
+        }
+        assert_eq!(serde_json::to_string(&MediaFormat::Mp3).unwrap(), "\"mp3\"");
+        assert_eq!(
+            serde_json::from_str::<MediaFormat>("\"mp4\"").unwrap(),
+            MediaFormat::Mp4
+        );
+        assert!("webm".parse::<MediaFormat>().is_err());
     }
 
     #[test]

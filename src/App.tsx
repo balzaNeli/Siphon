@@ -12,13 +12,15 @@ import { DownloadList } from "./components/queue/DownloadList";
 import { ToastViewport } from "./components/ui/Toast";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { reportError, runAction } from "./lib/actions";
+import { isYouTubeUrl } from "./lib/sources";
 import { ipc } from "./lib/ipc";
 import { useDownloadsStore } from "./stores/downloads";
 import { useSettingsStore } from "./stores/settings";
 import { useToastsStore } from "./stores/toasts";
 
 export function App() {
-  const [addUrlOpen, setAddUrlOpen] = useState(false);
+  // null: the add dialog is closed; otherwise the URL it opens with.
+  const [addUrl, setAddUrl] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [deleteFile, setDeleteFile] = useState(false);
@@ -44,18 +46,22 @@ export function App() {
       .then((unlisten) => unlisteners.push(unlisten));
     void ipc
       .onClipboardUrl((url) => {
+        // A YouTube video needs a format, so it opens the dialog instead of adding.
+        const action = isYouTubeUrl(url)
+          ? { label: "Escolher formato", run: () => setAddUrl(url) }
+          : {
+              label: "Adicionar",
+              run: () => {
+                void runAction("Falha ao adicionar", () =>
+                  useDownloadsStore.getState().addDownload(url),
+                );
+              },
+            };
         useToastsStore.getState().push({
           kind: "info",
           title: "URL copiada",
           message: url,
-          action: {
-            label: "Adicionar",
-            run: () => {
-              void runAction("Falha ao adicionar", () =>
-                useDownloadsStore.getState().addDownload(url),
-              );
-            },
-          },
+          action,
         });
       })
       .then((unlisten) => unlisteners.push(unlisten));
@@ -74,16 +80,16 @@ export function App() {
   }, []);
 
   useKeyboardShortcuts({
-    onAddUrl: () => setAddUrlOpen(true),
+    onAddUrl: () => setAddUrl(""),
     onDelete: setDeleteId,
-    enabled: !addUrlOpen && !deleteId && !settingsOpen,
+    enabled: addUrl === null && !deleteId && !settingsOpen,
   });
 
   return (
     <div className="app-shell">
       <TitleBar />
       <Toolbar
-        onAddUrl={() => setAddUrlOpen(true)}
+        onAddUrl={(url) => setAddUrl(url ?? "")}
         onOpenSettings={() => setSettingsOpen(true)}
       />
       <div className="app-body">
@@ -95,7 +101,9 @@ export function App() {
       </div>
       <StatusBar />
 
-      {addUrlOpen && <AddUrlModal open onClose={() => setAddUrlOpen(false)} />}
+      {addUrl !== null && (
+        <AddUrlModal open initialUrl={addUrl} onClose={() => setAddUrl(null)} />
+      )}
 
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
 

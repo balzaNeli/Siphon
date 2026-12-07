@@ -101,6 +101,7 @@ fn task(protocol: Protocol) -> DownloadTask {
             filename: "x.part".into(),
             connections: 1,
             protocol,
+            media_format: None,
         },
         resume: None,
     }

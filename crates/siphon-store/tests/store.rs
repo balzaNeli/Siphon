@@ -32,6 +32,7 @@ fn sample_download() -> DownloadRecord {
         completed_at: None,
         updated_at: 1,
         protocol: Protocol::Http,
+        media_format: None,
     }
 }
 
@@ -50,7 +51,7 @@ fn migrates_idempotently_and_sets_user_version() {
     let db = Database::open_in_memory().unwrap();
     db.migrate().unwrap();
     db.migrate().unwrap();
-    assert_eq!(db.schema_version().unwrap(), 2);
+    assert_eq!(db.schema_version().unwrap(), 3);
 }
 
 #[test]
@@ -202,7 +203,7 @@ fn v1_databases_keep_their_downloads_as_http() {
     let records = db.list_downloads().unwrap();
     assert_eq!(records.len(), 1);
     assert_eq!(records[0].protocol, Protocol::Http);
-    assert_eq!(db.schema_version().unwrap(), 2);
+    assert_eq!(db.schema_version().unwrap(), 3);
 }
 
 #[test]

@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use siphon_core::engine::{DownloadEngine, EngineEvent, ProgressListener};
 use siphon_core::limiter::SpeedLimiter;
-use siphon_core::protocol::Protocol;
+use siphon_core::protocol::{MediaFormat, Protocol};
 use siphon_core::retry::ErrorKind;
 use siphon_core::state::DownloadState;
 use siphon_core::types::{DownloadSpec, DownloadTask};
@@ -31,6 +31,10 @@ fn url(case: &str) -> Url {
 }
 
 fn task(case: &str, dir: &Path) -> DownloadTask {
+    task_as(case, dir, None)
+}
+
+fn task_as(case: &str, dir: &Path, media_format: Option<MediaFormat>) -> DownloadTask {
     DownloadTask {
         spec: DownloadSpec {
             id: Uuid::new_v4(),
@@ -39,6 +43,7 @@ fn task(case: &str, dir: &Path) -> DownloadTask {
             filename: "Clip.mp4.part".into(),
             connections: 0,
             protocol: Protocol::Media,
+            media_format,
         },
         resume: None,
     }
@@ -237,4 +242,25 @@ async fn a_missing_yt_dlp_is_reported_on_probe_and_start() {
         .unwrap_err();
     assert_eq!(error.kind, ErrorKind::Unsupported);
     assert!(engine.status().await.yt_dlp.is_none());
+}
+
+#[tokio::test]
+async fn mp3_without_ffmpeg_fails_before_touching_disk() {
+    let out = tempfile::tempdir().unwrap();
+    let (listener, _) = recorder();
+    // An explicit path that does not exist: FFmpeg on this machine's PATH is ignored.
+    let engine = MediaEngine::new(ToolPaths {
+        yt_dlp: Some(fake()),
+        ffmpeg: Some(PathBuf::from("/definitely/not/here/ffmpeg")),
+    });
+    let error = engine
+        .start(
+            task_as("video", out.path(), Some(MediaFormat::Mp3)),
+            listener,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Unsupported);
+    assert!(error.message.contains("FFmpeg"), "{}", error.message);
+    assert!(!out.path().join("Clip.mp4.part").exists());
 }

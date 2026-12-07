@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use siphon_core::hash::HashAlgorithm;
-use siphon_core::protocol::{Protocol, SourceKind};
+use siphon_core::protocol::{MediaFormat, Protocol, SourceKind};
 use siphon_core::state::DownloadState;
 use siphon_queue::manager::AddOptions as QueueAddOptions;
 use siphon_store::models::{ChunkRecord, DownloadRecord};
@@ -28,6 +28,7 @@ pub struct DownloadView {
     pub error_kind: Option<String>,
     pub error_message: Option<String>,
     pub protocol: Protocol,
+    pub media_format: Option<MediaFormat>,
     pub created_at: i64,
 }
 
@@ -63,6 +64,7 @@ impl DownloadView {
             error_kind: record.error_kind.clone(),
             error_message: record.error_message.clone(),
             protocol: record.protocol,
+            media_format: record.media_format,
             created_at: record.created_at,
         }
     }
@@ -88,6 +90,7 @@ impl DownloadView {
             error_kind: Some("Network".into()),
             error_message: Some("connection reset".into()),
             protocol: Protocol::Http,
+            media_format: None,
             created_at: 1,
         }
     }
@@ -101,6 +104,8 @@ pub struct AddOptions {
     pub hash_algo: Option<HashAlgorithm>,
     #[serde(default)]
     pub kind: SourceKind,
+    #[serde(default)]
+    pub media_format: Option<MediaFormat>,
 }
 
 impl AddOptions {
@@ -113,6 +118,7 @@ impl AddOptions {
             expected_hash: self.expected_hash,
             hash_algo: self.hash_algo,
             kind: self.kind,
+            media_format: self.media_format,
         }
     }
 }
@@ -163,6 +169,7 @@ mod tests {
         assert_eq!(json["hashAlgo"], "sha256");
         assert_eq!(json["errorMessage"], "connection reset");
         assert_eq!(json["protocol"], "http");
+        assert_eq!(json["mediaFormat"], serde_json::Value::Null);
         assert!(json.get("total_bytes").is_none());
     }
 
@@ -173,9 +180,11 @@ mod tests {
             expected_hash: Some("abc".into()),
             hash_algo: Some(HashAlgorithm::Sha256),
             kind: SourceKind::Media,
+            media_format: Some(MediaFormat::Mp3),
         };
         let json = serde_json::to_value(&options).unwrap();
         assert_eq!(json["kind"], "media");
+        assert_eq!(json["mediaFormat"], "mp3");
         assert_eq!(json["destinationDir"], "C:/dl");
         assert_eq!(json["expectedHash"], "abc");
         assert_eq!(json["hashAlgo"], "sha256");
@@ -185,6 +194,12 @@ mod tests {
     fn add_options_default_to_automatic_detection() {
         let options: AddOptions = serde_json::from_str("{}").unwrap();
         assert_eq!(options.kind, SourceKind::Auto);
+        assert_eq!(options.media_format, None);
+        let chosen: AddOptions = serde_json::from_str(r#"{"mediaFormat":"mp4"}"#).unwrap();
+        assert_eq!(
+            chosen.into_queue("d".into()).media_format,
+            Some(MediaFormat::Mp4)
+        );
     }
 
     #[test]

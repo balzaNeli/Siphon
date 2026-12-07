@@ -86,3 +86,18 @@ it("reloads the list when the backend asks for a resync", async () => {
   act(() => callback?.());
   await waitFor(() => expect(mocks.listDownloads).toHaveBeenCalled());
 });
+
+it("opens the add dialog to choose a format for a copied YouTube link", async () => {
+  const youtube = "https://youtu.be/dQw4w9WgXcQ";
+  render(<App />);
+  await waitFor(() => expect(mocks.onClipboardUrl).toHaveBeenCalled());
+
+  const callback = mocks.onClipboardUrl.mock.calls[0]?.[0];
+  act(() => callback?.(youtube));
+
+  await userEvent.click(screen.getByRole("button", { name: "Escolher formato" }));
+  expect(mocks.addDownload).not.toHaveBeenCalled();
+  expect(await screen.findByRole("dialog", { name: "Adicionar download" })).toBeInTheDocument();
+  expect(screen.getByLabelText("URL")).toHaveValue(youtube);
+  expect(screen.getByLabelText("Formato")).toHaveValue("mp4");
+});

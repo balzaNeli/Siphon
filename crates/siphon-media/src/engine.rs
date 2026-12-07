@@ -119,17 +119,24 @@ impl DownloadEngine for MediaEngine {
     ) -> Result<DownloadHandle, EngineError> {
         let tools = self.tools()?;
         let folder = task.spec.destination_dir.join(&task.spec.filename);
+        let limit = self.limiter.as_ref().and_then(|limiter| limiter.limit());
+        // Built first: an impossible format (MP3 without FFmpeg) fails before touching disk.
+        let capture = Capture {
+            program: tools.yt_dlp.clone(),
+            args: args::download(
+                &tools,
+                &task.spec.url,
+                &folder,
+                limit,
+                task.spec.media_format,
+            )?,
+        };
         tokio::fs::create_dir_all(&folder).await.map_err(|error| {
             EngineError::new(
                 ErrorKind::Storage,
                 format!("não foi possível criar {}: {error}", folder.display()),
             )
         })?;
-        let limit = self.limiter.as_ref().and_then(|limiter| limiter.limit());
-        let capture = Capture {
-            program: tools.yt_dlp.clone(),
-            args: args::download(&tools, &task.spec.url, &folder, limit),
-        };
         let child = capture.spawn()?;
         let (control, receiver) = watch::channel(None);
         let join = tokio::spawn(run(child, listener, receiver));

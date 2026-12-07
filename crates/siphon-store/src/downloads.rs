@@ -3,14 +3,14 @@ use std::str::FromStr;
 use rusqlite::{named_params, params, Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
-use siphon_core::protocol::Protocol;
+use siphon_core::protocol::{MediaFormat, Protocol};
 use siphon_core::retry::EngineError;
 use siphon_core::state::{DownloadState, InvalidTransition};
 
 use crate::db::{now_ms, Database, StoreError};
 use crate::models::DownloadRecord;
 
-const COLUMNS: &str = "id, url, final_url, dir, filename, category, size_bytes, downloaded_bytes, etag, last_modified, supports_ranges, connections, state, error_kind, error_message, expected_hash, hash_algo, computed_hash, hash_status, created_at, started_at, completed_at, updated_at, protocol";
+const COLUMNS: &str = "id, url, final_url, dir, filename, category, size_bytes, downloaded_bytes, etag, last_modified, supports_ranges, connections, state, error_kind, error_message, expected_hash, hash_algo, computed_hash, hash_status, created_at, started_at, completed_at, updated_at, protocol, media_format";
 
 impl Database {
     pub fn insert_download(&self, record: &DownloadRecord) -> Result<(), StoreError> {
@@ -21,7 +21,7 @@ impl Database {
                         :id, :url, :final_url, :dir, :filename, :category, :size_bytes, :downloaded_bytes,
                         :etag, :last_modified, :supports_ranges, :connections, :state, :error_kind, :error_message,
                         :expected_hash, :hash_algo, :computed_hash, :hash_status, :created_at, :started_at,
-                        :completed_at, :updated_at, :protocol)"
+                        :completed_at, :updated_at, :protocol, :media_format)"
                 ),
                 named_params! {
                     ":id": record.id.to_string(),
@@ -48,6 +48,7 @@ impl Database {
                     ":completed_at": record.completed_at,
                     ":updated_at": record.updated_at,
                     ":protocol": record.protocol.as_str(),
+                    ":media_format": record.media_format.map(MediaFormat::as_str),
                 },
             )?;
             Ok(())
@@ -186,9 +187,11 @@ fn map_download(row: &Row<'_>) -> rusqlite::Result<DownloadRecord> {
     let state: String = row.get("state")?;
     let state = DownloadState::from_str(&state).map_err(conversion_error)?;
     let protocol: String = row.get("protocol")?;
-    let protocol = Protocol::from_str(&protocol).map_err(|error| {
-        conversion_error(std::io::Error::new(std::io::ErrorKind::InvalidData, error))
-    })?;
+    let protocol = Protocol::from_str(&protocol).map_err(invalid_data)?;
+    let media_format = row
+        .get::<_, Option<String>>("media_format")?
+        .map(|format| MediaFormat::from_str(&format).map_err(invalid_data))
+        .transpose()?;
     Ok(DownloadRecord {
         id,
         url: row.get("url")?,
@@ -214,7 +217,12 @@ fn map_download(row: &Row<'_>) -> rusqlite::Result<DownloadRecord> {
         completed_at: row.get("completed_at")?,
         updated_at: row.get("updated_at")?,
         protocol,
+        media_format,
     })
+}
+
+fn invalid_data(error: String) -> rusqlite::Error {
+    conversion_error(std::io::Error::new(std::io::ErrorKind::InvalidData, error))
 }
 
 fn conversion_error(error: impl std::error::Error + Send + Sync + 'static) -> rusqlite::Error {

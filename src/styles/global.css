@@ -354,13 +354,18 @@ input {
   white-space: nowrap;
 }
 
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .btn--primary {
   padding: var(--space-sm) var(--space-lg);
   background: var(--color-primary);
   color: var(--color-on-primary);
 }
 
-.btn--primary:hover {
+.btn--primary:hover:not(:disabled) {
   background: var(--color-primary-hover);
 }
 
@@ -372,7 +377,7 @@ input {
   font-weight: 500;
 }
 
-.btn--secondary:hover {
+.btn--secondary:hover:not(:disabled) {
   background: var(--color-surface-raised);
 }
 
@@ -383,7 +388,7 @@ input {
   font-weight: 500;
 }
 
-.btn--ghost:hover {
+.btn--ghost:hover:not(:disabled) {
   background: var(--color-surface);
   color: var(--color-ink);
 }
@@ -397,7 +402,7 @@ input {
   color: var(--color-ink-soft);
 }
 
-.btn--icon:hover {
+.btn--icon:hover:not(:disabled) {
   background: var(--color-surface-raised);
   color: var(--color-ink);
 }
@@ -413,6 +418,24 @@ input {
 }
 
 .input::placeholder {
+  color: var(--color-ink-muted);
+}
+
+/* WebKitGTK draws native selects with the system theme (white): draw our own. */
+select.input {
+  appearance: none;
+  padding-right: 32px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2394a3b8' stroke-width='1.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+}
+
+select.input option {
+  background: var(--color-surface);
+  color: var(--color-ink);
+}
+
+select.input option:disabled {
   color: var(--color-ink-muted);
 }
 
@@ -498,7 +521,7 @@ fieldset.options-panel {
   background: var(--color-error);
 }
 
-.btn--destructive:hover {
+.btn--destructive:hover:not(:disabled) {
   background: #dc2626;
 }
 
@@ -830,6 +853,12 @@ fieldset.options-panel {
 .field__error {
   margin: 0;
   color: var(--color-error);
+  font-size: 12px;
+}
+
+.field__hint {
+  margin: 0;
+  color: var(--color-ink-muted);
   font-size: 12px;
 }
 
