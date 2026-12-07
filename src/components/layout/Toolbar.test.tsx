@@ -1,0 +1,46 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, vi } from "vitest";
+
+import { useDownloadsStore } from "../../stores/downloads";
+import { downloadFixture, mockIpc } from "../../test/ipc-mock";
+import { Toolbar } from "./Toolbar";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+function renderToolbar() {
+  render(<Toolbar onAddUrl={() => {}} onOpenSettings={() => {}} />);
+}
+
+it("clears completed downloads from the list without touching the rest", async () => {
+  const mocks = mockIpc();
+  mocks.clearCompleted.mockResolvedValue(["done"]);
+  useDownloadsStore.setState({
+    items: {
+      done: downloadFixture({ id: "done", state: "completed" }),
+      live: downloadFixture({ id: "live", state: "downloading" }),
+    },
+    order: ["done", "live"],
+    selectedId: "done",
+  });
+  renderToolbar();
+
+  await userEvent.click(screen.getByRole("button", { name: "Limpar concluídos" }));
+
+  expect(mocks.clearCompleted).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(useDownloadsStore.getState().order).toEqual(["live"]));
+  expect(useDownloadsStore.getState().items.done).toBeUndefined();
+  expect(useDownloadsStore.getState().selectedId).toBeNull();
+});
+
+it("disables clearing when nothing has finished", () => {
+  mockIpc();
+  useDownloadsStore.setState({
+    items: { live: downloadFixture({ id: "live", state: "downloading" }) },
+    order: ["live"],
+  });
+  renderToolbar();
+  expect(screen.getByRole("button", { name: "Limpar concluídos" })).toBeDisabled();
+});

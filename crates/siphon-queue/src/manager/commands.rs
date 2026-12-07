@@ -170,6 +170,31 @@ impl QueueManager {
         Ok(())
     }
 
+    /// Removes every completed download from the list, keeping its file on disk.
+    /// Returns the ids that were removed.
+    pub async fn clear_completed(&self) -> Result<Vec<DownloadId>, QueueError> {
+        let ids: Vec<DownloadId> = self
+            .db
+            .list_downloads()?
+            .into_iter()
+            .filter(|record| record.state == DownloadState::Completed)
+            .map(|record| record.id)
+            .collect();
+        let mut cleared = Vec::with_capacity(ids.len());
+        for id in ids {
+            // Re-read the state: a restart may have requeued it since the listing.
+            let Some(record) = self.db.get_download(id)? else {
+                continue;
+            };
+            if record.state != DownloadState::Completed {
+                continue;
+            }
+            self.remove(id, false).await?;
+            cleared.push(id);
+        }
+        Ok(cleared)
+    }
+
     /// Pauses running downloads and waits (up to `timeout`) for them to save their
     /// progress, so quitting the app loses nothing.
     pub async fn shutdown(&self, timeout: Duration) {

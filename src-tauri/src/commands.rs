@@ -117,6 +117,14 @@ pub async fn download_resume_all(state: State<'_, AppState>) -> CommandResult<()
     state.queue.resume_all().await.map_err(message)
 }
 
+/// Removes completed downloads from the list (their files stay on disk) and returns
+/// the ids that were removed.
+#[tauri::command]
+pub async fn download_clear_completed(state: State<'_, AppState>) -> CommandResult<Vec<String>> {
+    let cleared = state.queue.clear_completed().await.map_err(message)?;
+    Ok(cleared.iter().map(ToString::to_string).collect())
+}
+
 #[tauri::command]
 pub fn downloads_list(state: State<'_, AppState>) -> CommandResult<Vec<DownloadView>> {
     Ok(state

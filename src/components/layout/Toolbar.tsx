@@ -16,6 +16,9 @@ export function Toolbar({ onAddUrl, onOpenSettings }: ToolbarProps) {
   const search = useDownloadsStore((state) => state.search);
   const setSearch = useDownloadsStore((state) => state.setSearch);
   const [quickUrl, setQuickUrl] = useState("");
+  const hasCompleted = useDownloadsStore((state) =>
+    Object.values(state.items).some((download) => download.state === "completed"),
+  );
 
   const addQuick = async () => {
     const url = quickUrl.trim();
@@ -31,6 +34,16 @@ export function Toolbar({ onAddUrl, onOpenSettings }: ToolbarProps) {
     }
   };
 
+  // Only forgets the entries: the downloaded files stay where they are.
+  const clearCompleted = () =>
+    runAction("Não foi possível limpar os concluídos", async () => {
+      const cleared = await ipc.clearCompleted();
+      const { removeDownload } = useDownloadsStore.getState();
+      for (const id of cleared) {
+        removeDownload(id);
+      }
+    });
+
   return (
     <div className="toolbar" data-testid="toolbar">
       <Button variant="primary" onClick={onAddUrl}>
@@ -41,6 +54,14 @@ export function Toolbar({ onAddUrl, onOpenSettings }: ToolbarProps) {
       </Button>
       <Button variant="secondary" onClick={() => void runAction("Não foi possível retomar todos", ipc.resumeAll)}>
         Retomar todos
+      </Button>
+      <Button
+        variant="secondary"
+        disabled={!hasCompleted}
+        title="Remove os concluídos da lista; os arquivos continuam na pasta"
+        onClick={() => void clearCompleted()}
+      >
+        Limpar concluídos
       </Button>
       <input
         className="input toolbar__quick"
