@@ -30,7 +30,7 @@ export function StatusBar() {
           ? `Limitador: ${formatSpeed(settings?.globalSpeedLimit ?? 0)}`
           : "Limitador: off"}
       </Button>
-      <span>v0.1.0</span>
+      <span>v0.2.0</span>
     </footer>
   );
 }

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-06
+
 ### Added
 
 - BitTorrent support: magnet links, `.torrent` URLs and local `.torrent` files, downloaded through an embedded librqbit session behind the same `DownloadEngine` contract (pause/resume, cancel, speed limit, upload telemetry).

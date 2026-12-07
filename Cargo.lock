@@ -4802,7 +4802,7 @@ checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
 
 [[package]]
 name = "siphon-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "arboard",
  "reqwest 0.12.28",
@@ -4824,7 +4824,7 @@ dependencies = [
 
 [[package]]
 name = "siphon-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -4845,7 +4845,7 @@ dependencies = [
 
 [[package]]
 name = "siphon-media"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "serde",
@@ -4860,7 +4860,7 @@ dependencies = [
 
 [[package]]
 name = "siphon-queue"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "fastrand",
@@ -4876,7 +4876,7 @@ dependencies = [
 
 [[package]]
 name = "siphon-store"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rusqlite",
  "serde",
@@ -4889,7 +4889,7 @@ dependencies = [
 
 [[package]]
 name = "siphon-torrent"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "bytes",
