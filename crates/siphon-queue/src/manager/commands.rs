@@ -170,14 +170,15 @@ impl QueueManager {
         Ok(())
     }
 
-    /// Removes every completed download from the list, keeping its file on disk.
-    /// Returns the ids that were removed.
-    pub async fn clear_completed(&self) -> Result<Vec<DownloadId>, QueueError> {
+    /// Removes every completed or cancelled download from the list, keeping the
+    /// files on disk. Failed downloads stay so they can be retried. Returns the ids
+    /// that were removed.
+    pub async fn clear_finished(&self) -> Result<Vec<DownloadId>, QueueError> {
         let ids: Vec<DownloadId> = self
             .db
             .list_downloads()?
             .into_iter()
-            .filter(|record| record.state == DownloadState::Completed)
+            .filter(|record| is_finished(record.state))
             .map(|record| record.id)
             .collect();
         let mut cleared = Vec::with_capacity(ids.len());
@@ -186,7 +187,7 @@ impl QueueManager {
             let Some(record) = self.db.get_download(id)? else {
                 continue;
             };
-            if record.state != DownloadState::Completed {
+            if !is_finished(record.state) {
                 continue;
             }
             self.remove(id, false).await?;
@@ -214,4 +215,9 @@ impl QueueManager {
             tokio::time::sleep(SHUTDOWN_POLL).await;
         }
     }
+}
+
+/// States the "clear finished" action forgets: done, or given up on by the user.
+fn is_finished(state: DownloadState) -> bool {
+    matches!(state, DownloadState::Completed | DownloadState::Cancelled)
 }

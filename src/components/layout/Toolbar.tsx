@@ -16,8 +16,10 @@ export function Toolbar({ onAddUrl, onOpenSettings }: ToolbarProps) {
   const search = useDownloadsStore((state) => state.search);
   const setSearch = useDownloadsStore((state) => state.setSearch);
   const [quickUrl, setQuickUrl] = useState("");
-  const hasCompleted = useDownloadsStore((state) =>
-    Object.values(state.items).some((download) => download.state === "completed"),
+  const hasFinished = useDownloadsStore((state) =>
+    Object.values(state.items).some(
+      (download) => download.state === "completed" || download.state === "cancelled",
+    ),
   );
 
   const addQuick = async () => {
@@ -34,10 +36,10 @@ export function Toolbar({ onAddUrl, onOpenSettings }: ToolbarProps) {
     }
   };
 
-  // Only forgets the entries: the downloaded files stay where they are.
-  const clearCompleted = () =>
-    runAction("Não foi possível limpar os concluídos", async () => {
-      const cleared = await ipc.clearCompleted();
+  // Only forgets completed and cancelled entries: the downloaded files stay where they are.
+  const clearFinished = () =>
+    runAction("Não foi possível limpar a lista", async () => {
+      const cleared = await ipc.clearFinished();
       const { removeDownload } = useDownloadsStore.getState();
       for (const id of cleared) {
         removeDownload(id);
@@ -57,11 +59,11 @@ export function Toolbar({ onAddUrl, onOpenSettings }: ToolbarProps) {
       </Button>
       <Button
         variant="secondary"
-        disabled={!hasCompleted}
-        title="Remove os concluídos da lista; os arquivos continuam na pasta"
-        onClick={() => void clearCompleted()}
+        disabled={!hasFinished}
+        title="Remove da lista os downloads concluídos e cancelados; os arquivos continuam na pasta"
+        onClick={() => void clearFinished()}
       >
-        Limpar concluídos
+        Limpar finalizados
       </Button>
       <input
         className="input toolbar__quick"
