@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use url::Url;
 
 use crate::chunk::ChunkRange;
-use crate::protocol::Protocol;
+use crate::protocol::{MediaFormat, Protocol};
 
 pub type DownloadId = uuid::Uuid;
 
@@ -16,6 +16,8 @@ pub struct DownloadSpec {
     pub filename: String,
     pub connections: u16,
     pub protocol: Protocol,
+    /// Media captures only: the file to produce (`None` = best quality as is).
+    pub media_format: Option<MediaFormat>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -9,6 +9,7 @@ use siphon_core::engine::{
     DownloadControl, DownloadEngine, DownloadHandle, DownloadOutcome, EngineCapabilities,
     EngineEvent, ProgressListener,
 };
+use siphon_core::protocol::MediaFormat;
 use siphon_core::retry::{EngineError, ErrorKind};
 use siphon_core::state::DownloadState;
 use siphon_core::types::{Chunk, DownloadTask, EngineStats, Probe, ResumeState};
@@ -179,6 +180,8 @@ pub struct FolderEngine {
     pub name: String,
     pub files: Vec<(String, Vec<u8>)>,
     pub starts: Arc<AtomicUsize>,
+    /// The media format of every task started, in order.
+    pub formats: Arc<Mutex<Vec<Option<MediaFormat>>>>,
 }
 
 impl FolderEngine {
@@ -190,6 +193,7 @@ impl FolderEngine {
                 .map(|(path, bytes)| (path.to_string(), bytes.to_vec()))
                 .collect(),
             starts: Arc::new(AtomicUsize::new(0)),
+            formats: Arc::new(Mutex::new(Vec::new())),
         }
     }
 }
@@ -224,6 +228,10 @@ impl DownloadEngine for FolderEngine {
         listener: ProgressListener,
     ) -> Result<DownloadHandle, EngineError> {
         self.starts.fetch_add(1, Ordering::SeqCst);
+        self.formats
+            .lock()
+            .expect("formats poisoned")
+            .push(task.spec.media_format);
         let folder = task.spec.destination_dir.join(&task.spec.filename);
         let files = self.files.clone();
         let (control, mut receiver) = watch::channel(None);

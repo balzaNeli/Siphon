@@ -1,6 +1,8 @@
 //! Admitting a new download: validate the source, probe it and insert the queued record.
 
-use siphon_core::protocol::{is_supported_scheme, Protocol};
+use std::path::Path;
+
+use siphon_core::protocol::{is_supported_scheme, MediaFormat, Protocol, SourceKind};
 use siphon_core::state::DownloadState;
 use siphon_core::types::DownloadId;
 use siphon_store::models::DownloadRecord;
@@ -17,17 +19,30 @@ impl QueueManager {
         }
         let (expected_hash, hash_algo) =
             normalize_expected_hash(options.expected_hash, options.hash_algo)?;
-        let probed = self.engines.probe(&url, options.kind).await?;
+        // A chosen format only makes sense for a page yt-dlp captures.
+        let kind = match options.media_format {
+            Some(_) if !matches!(url.scheme(), "http" | "https") => {
+                return Err(QueueError::InvalidUrl(format!(
+                    "MP3/MP4 só vale para links de vídeo http(s): {url}"
+                )));
+            }
+            Some(_) => SourceKind::Media,
+            None => options.kind,
+        };
+        let probed = self.engines.probe(&url, kind).await?;
         if probed.protocol != Protocol::Http && expected_hash.is_some() {
             return Err(QueueError::InvalidHash(
                 "o checksum só pode ser conferido em downloads HTTP".into(),
             ));
         }
         std::fs::create_dir_all(&options.destination_dir)?;
-        let raw_name = probed
+        let mut raw_name = probed
             .filename
             .clone()
             .unwrap_or_else(|| "download".to_string());
+        if let Some(format) = options.media_format {
+            raw_name = with_format_extension(&raw_name, format);
+        }
         let connections = self
             .db
             .get_settings()
@@ -63,10 +78,19 @@ impl QueueManager {
             completed_at: None,
             updated_at: now,
             protocol: probed.protocol,
+            media_format: options.media_format,
         };
         self.db.insert_download(&record)?;
         drop(_naming);
         self.dispatch.notify_one();
         Ok(id)
     }
+}
+
+/// `Title.webm` → `Title.mp3`: the name the capture will end with.
+fn with_format_extension(name: &str, format: MediaFormat) -> String {
+    Path::new(name)
+        .with_extension(format.as_str())
+        .to_string_lossy()
+        .into_owned()
 }

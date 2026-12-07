@@ -103,6 +103,7 @@ fn task(url: Url, dir: &Path) -> DownloadTask {
             filename: "pack.part".into(),
             connections: 0,
             protocol: Protocol::Torrent,
+            media_format: None,
         },
         resume: None,
     }

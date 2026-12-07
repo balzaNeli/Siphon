@@ -16,8 +16,19 @@ pub fn migrate(conn: &mut Connection) -> Result<(), StoreError> {
         tx.pragma_update(None, "user_version", 2)?;
         tx.commit()?;
     }
+    if version < 3 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(V3)?;
+        tx.pragma_update(None, "user_version", 3)?;
+        tx.commit()?;
+    }
     Ok(())
 }
+
+/// MP3 / MP4 choice of a media capture, kept so a resume produces the same file.
+const V3: &str = r#"
+ALTER TABLE downloads ADD COLUMN media_format TEXT;
+"#;
 
 /// v0.2: torrents and media captures share the queue with HTTP downloads.
 const V2: &str = r#"
