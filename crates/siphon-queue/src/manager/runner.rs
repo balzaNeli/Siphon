@@ -143,6 +143,7 @@ impl QueueManager {
                 filename: files::part_name(&record.filename),
                 connections,
                 protocol: record.protocol,
+                media_format: record.media_format,
             },
             resume,
         };

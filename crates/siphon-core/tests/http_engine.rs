@@ -21,6 +21,7 @@ fn spec(server: &TestServer, path: &str, dir: &std::path::Path) -> DownloadSpec 
         // 0 = use the engine's default connection count.
         connections: 0,
         protocol: Protocol::Http,
+        media_format: None,
     }
 }
 

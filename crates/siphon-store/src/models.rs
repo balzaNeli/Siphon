@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
-use siphon_core::protocol::Protocol;
+use siphon_core::protocol::{MediaFormat, Protocol};
 use siphon_core::state::DownloadState;
 use siphon_core::types::DownloadId;
 
@@ -32,6 +32,8 @@ pub struct DownloadRecord {
     pub completed_at: Option<i64>,
     pub updated_at: i64,
     pub protocol: Protocol,
+    /// Media captures only: MP4 or MP3 as the user chose (`None` = best quality as is).
+    pub media_format: Option<MediaFormat>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

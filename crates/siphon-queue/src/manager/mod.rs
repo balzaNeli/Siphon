@@ -18,7 +18,7 @@ use std::time::Duration;
 use serde::Serialize;
 use siphon_core::hash::HashAlgorithm;
 use siphon_core::limiter::SpeedLimiter;
-use siphon_core::protocol::SourceKind;
+use siphon_core::protocol::{MediaFormat, SourceKind};
 use siphon_core::retry::EngineError;
 use siphon_core::router::EngineRouter;
 use siphon_core::state::DownloadState;
@@ -61,6 +61,8 @@ pub struct AddOptions {
     pub expected_hash: Option<String>,
     pub hash_algo: Option<HashAlgorithm>,
     pub kind: SourceKind,
+    /// MP4 or MP3: makes the download a media capture producing that file.
+    pub media_format: Option<MediaFormat>,
 }
 
 impl AddOptions {
@@ -70,6 +72,7 @@ impl AddOptions {
             expected_hash: None,
             hash_algo: None,
             kind: SourceKind::Auto,
+            media_format: None,
         }
     }
 }

@@ -16,7 +16,7 @@ Siphon é um gerenciador de downloads desktop para Windows e Linux, construído 
 - **Recuperação de URL expirada**: substitua a URL de origem e mantenha todos os chunks já baixados.
 - **Verificação de integridade** com SHA-256 / MD5 ao concluir.
 - **BitTorrent e links magnet** por uma sessão embutida do [librqbit](https://github.com/ikatson/rqbit), com a mesma fila, pausa/retomada e limite de velocidade dos downloads HTTP.
-- **Captura de vídeo e streams** com [yt-dlp](https://github.com/yt-dlp/yt-dlp) (e FFmpeg para juntar faixas separadas de vídeo e áudio): cole a URL de uma página e o Siphon captura a mídia encontrada.
+- **Captura de vídeo e streams** com [yt-dlp](https://github.com/yt-dlp/yt-dlp) (e FFmpeg para juntar faixas separadas de vídeo e áudio): cole a URL de uma página e o Siphon captura a mídia encontrada. Em links do YouTube você escolhe **MP4 (vídeo)** ou **MP3 (só áudio, precisa do FFmpeg)**.
 - **Monitoramento de clipboard** que oferece a URL detectada em vez de baixá-la silenciosamente.
 - **Bandeja do sistema**: fechar a janela mantém o motor e o monitor de clipboard em execução.
 - **Interface dark de baixa latência** com telemetria em lote (5-10 Hz), fila virtualizada, mapa de chunks por conexão e inspector drawer.
