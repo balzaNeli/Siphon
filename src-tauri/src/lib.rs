@@ -96,6 +96,7 @@ pub fn run() {
             commands::download_remove,
             commands::download_pause_all,
             commands::download_resume_all,
+            commands::download_clear_finished,
             commands::downloads_list,
             commands::download_chunks,
             commands::download_open_file,

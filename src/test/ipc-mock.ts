@@ -87,6 +87,7 @@ export function mockIpc() {
     chunks: vi.spyOn(ipc, "chunks").mockResolvedValue([]),
     pauseAll: vi.spyOn(ipc, "pauseAll").mockResolvedValue(undefined),
     resumeAll: vi.spyOn(ipc, "resumeAll").mockResolvedValue(undefined),
+    clearFinished: vi.spyOn(ipc, "clearFinished").mockResolvedValue([]),
     getSettings: vi.spyOn(ipc, "getSettings").mockResolvedValue(settingsFixture()),
     saveSettings: vi
       .spyOn(ipc, "saveSettings")

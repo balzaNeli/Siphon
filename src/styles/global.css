@@ -354,13 +354,18 @@ input {
   white-space: nowrap;
 }
 
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .btn--primary {
   padding: var(--space-sm) var(--space-lg);
   background: var(--color-primary);
   color: var(--color-on-primary);
 }
 
-.btn--primary:hover {
+.btn--primary:hover:not(:disabled) {
   background: var(--color-primary-hover);
 }
 
@@ -372,7 +377,7 @@ input {
   font-weight: 500;
 }
 
-.btn--secondary:hover {
+.btn--secondary:hover:not(:disabled) {
   background: var(--color-surface-raised);
 }
 
@@ -383,7 +388,7 @@ input {
   font-weight: 500;
 }
 
-.btn--ghost:hover {
+.btn--ghost:hover:not(:disabled) {
   background: var(--color-surface);
   color: var(--color-ink);
 }
@@ -397,7 +402,7 @@ input {
   color: var(--color-ink-soft);
 }
 
-.btn--icon:hover {
+.btn--icon:hover:not(:disabled) {
   background: var(--color-surface-raised);
   color: var(--color-ink);
 }
@@ -498,7 +503,7 @@ fieldset.options-panel {
   background: var(--color-error);
 }
 
-.btn--destructive:hover {
+.btn--destructive:hover:not(:disabled) {
   background: #dc2626;
 }
 
