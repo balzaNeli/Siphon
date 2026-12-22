@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-22
+
+### Added
+
+- New interface layout with sidebar navigation, content header and refreshed queue styling.
+- Command palette, multi-selection batch actions and download context menu.
+- Sonner toasts, native OS drag-and-drop support and taskbar progress.
+
+### Fixed
+
+- Security hardening: drop-scoped `.txt` reading, validated destination directories and UPnP opt-in.
+- Data integrity and reliability fixes from the audit plan, including resume, checksum cleanup, state transitions and graceful shutdown.
+
 ## [0.3.0] - 2026-12-07
 
 ### Added

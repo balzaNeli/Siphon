@@ -132,7 +132,7 @@ Artifacts: NSIS installer on Windows, AppImage and `.deb` on Linux.
 - BitTorrent / Magnet support on the same engine contract
 - Stream and video capture through yt-dlp / FFmpeg
 
-### v0.3.0 (current)
+### v0.3.1 (current)
 
 - Command palette, multi-selection batch actions, context menu, and taskbar progress
 - Sonner toasts and native OS drag-and-drop support
