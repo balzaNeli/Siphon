@@ -1,4 +1,15 @@
 import "@testing-library/jest-dom/vitest";
+import { toast } from "sonner";
+import { beforeEach } from "vitest";
+
+import { useToastsStore } from "../stores/toasts";
+
+// Sonner keeps its toast state in a module-level store: reset it between tests
+// so a toast from one test never renders inside the next one.
+beforeEach(() => {
+  useToastsStore.setState({ toasts: [] });
+  toast.dismiss();
+});
 
 class ResizeObserverMock {
   private callback: ResizeObserverCallback;
@@ -35,6 +46,9 @@ class ResizeObserverMock {
 }
 
 globalThis.ResizeObserver = ResizeObserverMock as unknown as typeof ResizeObserver;
+
+// cmdk keeps the active item in view; jsdom has no layout engine.
+Element.prototype.scrollIntoView = () => {};
 
 class IntersectionObserverMock {
   root = null;
@@ -95,3 +109,4 @@ Element.prototype.getBoundingClientRect = function getBoundingClientRect() {
     toJSON: () => ({}),
   } as DOMRect;
 };
+

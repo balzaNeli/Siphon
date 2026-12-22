@@ -11,8 +11,8 @@ use url::Url;
 
 use crate::engine::DownloadControl;
 use crate::http::common::{
-    check_partial, is_auth_status, is_stop, network_error, BACKOFF_BASE, BACKOFF_CAP, IDLE_RETRY,
-    MAX_RETRIES,
+    check_partial, flush_buffer, is_auth_status, is_stop, network_error, BACKOFF_BASE, BACKOFF_CAP,
+    IDLE_RETRY, IO_BUFFER_SIZE, MAX_RETRIES, SPEED_REPORT_INTERVAL,
 };
 use crate::limiter::SpeedLimiter;
 use crate::retry::{classify_status, Backoff, EngineError, ErrorKind};
@@ -36,8 +36,8 @@ impl MultiShared {
 
     pub(super) fn stats(&self) -> EngineStats {
         EngineStats {
-            steals: self.steals.load(Ordering::SeqCst),
-            retries: self.retries.load(Ordering::SeqCst),
+            steals: self.steals.load(Ordering::Relaxed),
+            retries: self.retries.load(Ordering::Relaxed),
         }
     }
 }
@@ -78,7 +78,7 @@ pub(super) async fn worker(
         let assignment = match action {
             SchedulerAction::Assign(assignment) => assignment,
             SchedulerAction::Steal(assignment) => {
-                context.shared.steals.fetch_add(1, Ordering::SeqCst);
+                context.shared.steals.fetch_add(1, Ordering::Relaxed);
                 assignment
             }
             SchedulerAction::Idle => {
@@ -133,9 +133,16 @@ async fn download_assignment(
             return Ok(true);
         }
 
-        context.shared.active.fetch_add(1, Ordering::SeqCst);
+        struct ActiveGuard<'a>(&'a AtomicU16);
+        impl Drop for ActiveGuard<'_> {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::Relaxed);
+            }
+        }
+        context.shared.active.fetch_add(1, Ordering::Relaxed);
+        let _active_guard = ActiveGuard(&context.shared.active);
         let result = stream_range(context, assignment, control, worker, pos, end).await;
-        context.shared.active.fetch_sub(1, Ordering::SeqCst);
+        drop(_active_guard);
 
         match result {
             Ok(RangeEnd::Complete) => return Ok(true),
@@ -197,45 +204,103 @@ async fn stream_range(
     }
     check_partial(&response, pos, Some(context.total))?;
 
+    let mut pos = pos;
+    // One allocation per worker, reused for every read: 128 KiB positional writes
+    // instead of one `pwrite` per socket chunk.
+    let mut buffer: Vec<u8> = Vec::with_capacity(IO_BUFFER_SIZE);
+    let mut last_report: Option<Instant> = None;
+
     loop {
         tokio::select! {
             changed = control.changed() => {
                 if changed.is_err() || is_stop(&control.borrow_and_update().clone()) {
+                    flush_progress(context, assignment, worker, &mut pos, &mut buffer, &mut last_report).await?;
                     return Ok(RangeEnd::Interrupted);
                 }
             }
             chunk = response.chunk() => {
                 match chunk {
                     Ok(Some(bytes)) => {
-                        let pos = assignment.position.load(Ordering::SeqCst);
-                        let end = assignment.end.load(Ordering::SeqCst);
-                        if pos >= end {
-                            return Ok(RangeEnd::Complete);
-                        }
-                        let allowed = (end - pos).min(bytes.len() as u64);
-                        context.limiter.acquire(allowed).await;
-                        // A steal may have shrunk the range while we waited for bandwidth.
-                        let end = assignment.end.load(Ordering::SeqCst);
-                        let allowed = allowed.min(end.saturating_sub(pos));
-                        if allowed == 0 {
-                            return Ok(RangeEnd::Complete);
-                        }
-                        context
-                            .writer
-                            .write_at_async(pos, bytes.slice(..allowed as usize))
-                            .await?;
-                        let new_pos = pos + allowed;
-                        assignment.position.store(new_pos, Ordering::SeqCst);
-                        context.shared.downloaded.fetch_add(allowed, Ordering::SeqCst);
-                        context.shared.scheduler.lock().expect("scheduler").report(worker, new_pos, Instant::now());
-                        if new_pos >= assignment.end.load(Ordering::SeqCst) {
-                            return Ok(RangeEnd::Complete);
+                        let mut data: &[u8] = &bytes;
+                        while !data.is_empty() {
+                            let end = assignment.end.load(Ordering::SeqCst);
+                            let buffer_room = IO_BUFFER_SIZE - buffer.len();
+                            let range_room = end.saturating_sub(pos + buffer.len() as u64);
+                            let take = (range_room.min(buffer_room as u64) as usize).min(data.len());
+                            if take == 0 {
+                                flush_progress(context, assignment, worker, &mut pos, &mut buffer, &mut last_report).await?;
+                                return Ok(RangeEnd::Complete);
+                            }
+                            context.limiter.acquire(take as u64).await;
+                            // A steal may have shrunk the range while we waited for bandwidth.
+                            let end = assignment.end.load(Ordering::SeqCst);
+                            let room = end
+                                .saturating_sub(pos + buffer.len() as u64)
+                                .min((IO_BUFFER_SIZE - buffer.len()) as u64)
+                                as usize;
+                            let take = take.min(room);
+                            if take == 0 {
+                                flush_progress(context, assignment, worker, &mut pos, &mut buffer, &mut last_report).await?;
+                                return Ok(RangeEnd::Complete);
+                            }
+                            buffer.extend_from_slice(&data[..take]);
+                            data = &data[take..];
+                            if buffer.len() == IO_BUFFER_SIZE {
+                                flush_progress(context, assignment, worker, &mut pos, &mut buffer, &mut last_report).await?;
+                            }
+                            if pos + buffer.len() as u64 >= assignment.end.load(Ordering::SeqCst) {
+                                flush_progress(context, assignment, worker, &mut pos, &mut buffer, &mut last_report).await?;
+                                return Ok(RangeEnd::Complete);
+                            }
                         }
                     }
-                    Ok(None) => return Ok(RangeEnd::Closed),
-                    Err(error) => return Err(network_error(error)),
+                    Ok(None) => {
+                        flush_progress(context, assignment, worker, &mut pos, &mut buffer, &mut last_report).await?;
+                        return Ok(RangeEnd::Closed);
+                    }
+                    Err(error) => {
+                        flush_progress(context, assignment, worker, &mut pos, &mut buffer, &mut last_report).await?;
+                        return Err(network_error(error));
+                    }
                 }
             }
         }
     }
+}
+
+/// Flushes the coalesced buffer and publishes progress. The atomic position is the
+/// only cross-worker state touched per write; the scheduler lock is taken at most
+/// once per [`SPEED_REPORT_INTERVAL`] to refresh the EWMA used by work-stealing.
+async fn flush_progress(
+    context: &WorkerContext,
+    assignment: &Assignment,
+    worker: WorkerId,
+    pos: &mut u64,
+    buffer: &mut Vec<u8>,
+    last_report: &mut Option<Instant>,
+) -> Result<(), EngineError> {
+    if buffer.is_empty() {
+        return Ok(());
+    }
+    // A steal may have moved the end before this flush: never write past it.
+    let end = assignment.end.load(Ordering::SeqCst);
+    let allowed = buffer.len().min(end.saturating_sub(*pos) as usize);
+    buffer.truncate(allowed);
+    flush_buffer(&context.writer, pos, buffer).await?;
+    assignment.position.store(*pos, Ordering::SeqCst);
+    context
+        .shared
+        .downloaded
+        .fetch_add(allowed as u64, Ordering::Relaxed);
+    let now = Instant::now();
+    if last_report.is_none_or(|last| now.duration_since(last) >= SPEED_REPORT_INTERVAL) {
+        context
+            .shared
+            .scheduler
+            .lock()
+            .expect("scheduler")
+            .report(worker, *pos, now);
+        *last_report = Some(now);
+    }
+    Ok(())
 }

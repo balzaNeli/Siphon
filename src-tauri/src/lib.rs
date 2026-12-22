@@ -6,8 +6,9 @@ mod source;
 mod state;
 mod tray;
 
+use std::collections::HashSet;
 use std::sync::atomic::AtomicBool;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use siphon_core::http::default_client;
 use siphon_core::http::engine::HttpDownloadEngine;
@@ -35,15 +36,13 @@ pub fn run() {
             let http = Arc::new(
                 HttpDownloadEngine::new(default_client())
                     .with_connections(settings.connections_per_download)
-                    .with_min_chunk(1024 * 1024)
+                    .with_min_chunk(512 * 1024)
                     .with_limiter(limiter.clone()),
             );
+            let mut torrent_config = TorrentConfig::desktop(data_dir.join("torrent"));
+            torrent_config.port_forwarding = settings.torrent_port_forwarding;
             let torrent = Arc::new(
-                TorrentEngine::new(
-                    TorrentConfig::desktop(data_dir.join("torrent")),
-                    default_client(),
-                )
-                .with_limiter(limiter.clone()),
+                TorrentEngine::new(torrent_config, default_client()).with_limiter(limiter.clone()),
             );
             let media = Arc::new(
                 MediaEngine::new(ToolPaths {
@@ -58,18 +57,20 @@ pub fn run() {
             let config = QueueConfig {
                 max_active_downloads: settings.max_active_downloads,
                 connections_per_download: settings.connections_per_download,
-                min_chunk_bytes: 1024 * 1024,
+                min_chunk_bytes: 512 * 1024,
                 max_retries: 5,
                 verify_hash_by_default: settings.verify_hash_by_default,
             };
             let queue = Arc::new(QueueManager::new(engines, db.clone(), config, limiter));
+            // Recover interrupted rows before starting the dispatch loop so no
+            // record is scheduled twice during startup.
+            queue.recover()?;
             // `QueueManager::start` spawns Tokio tasks, and the Tauri setup runs on
             // the main thread with no reactor: hand it to the async runtime.
             let queue_for_start = queue.clone();
             tauri::async_runtime::spawn(async move {
                 queue_for_start.start();
             });
-            queue.recover()?;
             events::forward_queue_events(app.handle(), queue.subscribe_events());
             events::forward_telemetry(app.handle(), queue.subscribe_telemetry());
             app.manage(AppState {
@@ -77,11 +78,34 @@ pub fn run() {
                 db,
                 clipboard_monitoring: Arc::new(AtomicBool::new(settings.clipboard_monitoring)),
                 media,
+                allowed_drop_paths: Mutex::new(HashSet::new()),
             });
             tray::build_tray(app)?;
             clipboard::spawn_clipboard_watcher(app.handle().clone());
             if let Some(window) = app.get_webview_window("main") {
                 tray::hide_on_close(&window);
+                let handle = app.handle().clone();
+                window.on_window_event(move |event| {
+                    if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop {
+                        paths, ..
+                    }) = event
+                    {
+                        let state = handle.state::<AppState>();
+                        if let Ok(mut allowed) = state.allowed_drop_paths.lock() {
+                            for path in paths {
+                                let is_txt = path
+                                    .extension()
+                                    .and_then(|ext| ext.to_str())
+                                    .is_some_and(|ext| ext.eq_ignore_ascii_case("txt"));
+                                if is_txt {
+                                    if let Ok(canonical) = std::fs::canonicalize(path) {
+                                        allowed.insert(canonical);
+                                    }
+                                }
+                            }
+                        };
+                    }
+                });
             }
             Ok(())
         })
@@ -101,6 +125,7 @@ pub fn run() {
             commands::download_chunks,
             commands::download_open_file,
             commands::download_reveal,
+            commands::read_text_file,
             commands::settings_get,
             commands::settings_set,
             commands::tools_status,

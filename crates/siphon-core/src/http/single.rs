@@ -9,8 +9,8 @@ use tokio::sync::watch;
 
 use crate::engine::{DownloadControl, DownloadOutcome, EngineEvent, ProgressListener};
 use crate::http::common::{
-    await_new_url, check_partial, if_range_validator, is_auth_status, is_cancel, is_stop,
-    retry_delay, BACKOFF_BASE, BACKOFF_CAP, PROGRESS_INTERVAL,
+    await_new_url, check_partial, flush_buffer, if_range_validator, is_auth_status, is_cancel,
+    is_stop, retry_delay, BACKOFF_BASE, BACKOFF_CAP, IO_BUFFER_SIZE, PROGRESS_INTERVAL,
 };
 use crate::limiter::SpeedLimiter;
 use crate::retry::{classify_status, Backoff, EngineError, ErrorKind};
@@ -44,15 +44,18 @@ pub(crate) async fn run_single_stream(
     });
     listener(EngineEvent::State(DownloadState::Downloading));
 
-    let validator = if_range_validator(probed.etag.as_deref(), probed.last_modified.as_deref());
+    let mut validator = if_range_validator(probed.etag.as_deref(), probed.last_modified.as_deref());
     let mut downloaded = start_offset;
     let mut retries = 0u32;
     let mut backoff = Backoff::new(BACKOFF_BASE, BACKOFF_CAP);
     let mut current_url = probed.final_url.clone();
+    // Reused across retries: one allocation for the whole download.
+    let mut buffer: Vec<u8> = Vec::with_capacity(IO_BUFFER_SIZE);
 
     'request: loop {
         // Without range support a broken stream can only be fetched again from the start.
         if !probed.supports_ranges && downloaded > 0 {
+            writer.truncate_async(0).await?;
             downloaded = 0;
             listener(EngineEvent::Progress {
                 downloaded_bytes: 0,
@@ -90,8 +93,12 @@ pub(crate) async fn run_single_stream(
             )
             .await?
             {
-                Some(url) => {
-                    current_url = url;
+                Some(new_probe) => {
+                    current_url = new_probe.final_url;
+                    validator = if_range_validator(
+                        new_probe.etag.as_deref(),
+                        new_probe.last_modified.as_deref(),
+                    );
                     continue 'request;
                 }
                 None => {
@@ -126,6 +133,7 @@ pub(crate) async fn run_single_stream(
             tokio::select! {
                 changed = control.changed() => {
                     if changed.is_err() || is_stop(&control.borrow_and_update().clone()) {
+                        flush_buffer(&writer, &mut downloaded, &mut buffer).await?;
                         return Ok(stop_single(downloaded, total, &probed, retries, &control, &listener));
                     }
                 }
@@ -134,14 +142,23 @@ pub(crate) async fn run_single_stream(
                         Ok(Some(bytes)) => {
                             let len = bytes.len() as u64;
                             limiter.acquire(len).await;
-                            writer.write_at_async(downloaded, bytes).await?;
-                            downloaded += len;
+                            if buffer.len() + bytes.len() > IO_BUFFER_SIZE {
+                                flush_buffer(&writer, &mut downloaded, &mut buffer).await?;
+                            }
+                            buffer.extend_from_slice(&bytes);
+                            if buffer.len() >= IO_BUFFER_SIZE {
+                                flush_buffer(&writer, &mut downloaded, &mut buffer).await?;
+                            }
                             if last_emit.elapsed() >= PROGRESS_INTERVAL {
-                                listener(EngineEvent::Progress { downloaded_bytes: downloaded, active_connections: 1 });
+                                listener(EngineEvent::Progress {
+                                    downloaded_bytes: downloaded + buffer.len() as u64,
+                                    active_connections: 1,
+                                });
                                 last_emit = Instant::now();
                             }
                         }
                         Ok(None) => {
+                            flush_buffer(&writer, &mut downloaded, &mut buffer).await?;
                             if total.is_some_and(|expected| downloaded < expected) {
                                 retry_delay(&mut retries, &mut backoff).await?;
                                 continue 'request;
@@ -149,6 +166,7 @@ pub(crate) async fn run_single_stream(
                             break 'request;
                         }
                         Err(_) => {
+                            flush_buffer(&writer, &mut downloaded, &mut buffer).await?;
                             retry_delay(&mut retries, &mut backoff).await?;
                             continue 'request;
                         }
@@ -158,6 +176,9 @@ pub(crate) async fn run_single_stream(
         }
     }
 
+    if total.is_none() {
+        writer.truncate_async(downloaded).await?;
+    }
     writer.sync_async().await?;
     listener(EngineEvent::Progress {
         downloaded_bytes: downloaded,

@@ -37,6 +37,27 @@ it("suppresses the webview context menu", () => {
   expect(notCancelled).toBe(false);
 });
 
+it("offers to open the folder when a download completes", async () => {
+  render(<App />);
+  await waitFor(() => expect(mocks.onStateChange).toHaveBeenCalled());
+  useDownloadsStore.setState({
+    items: { d1: downloadFixture({ id: "d1", filename: "movie.mp4" }) },
+    order: ["d1"],
+  });
+  const callback = mocks.onStateChange.mock.calls[0]?.[0];
+  act(() => callback?.({ id: "d1", state: "completed", error: null }));
+
+  await userEvent.click(await screen.findByRole("button", { name: "Abrir pasta" }));
+  expect(mocks.reveal).toHaveBeenCalledWith("d1");
+});
+
+it("opens the command palette with ctrl+k", async () => {
+  render(<App />);
+  fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+  expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  expect(screen.getByPlaceholderText("Digite um comando…")).toBeInTheDocument();
+});
+
 it("opens settings from the toolbar", async () => {
   render(<App />);
   await userEvent.click(screen.getByRole("button", { name: "Configurações" }));
@@ -52,7 +73,7 @@ it("offers to add a clipboard url", async () => {
   const callback = mocks.onClipboardUrl.mock.calls[0]?.[0];
   act(() => callback?.("https://example.com/a.zip"));
 
-  await userEvent.click(screen.getByRole("button", { name: "Adicionar" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Adicionar" }));
   expect(mocks.addDownload).toHaveBeenCalledWith("https://example.com/a.zip");
   await waitFor(() =>
     expect(useDownloadsStore.getState().items["d1"]).toBeDefined(),
@@ -66,7 +87,7 @@ it("reports a failed clipboard add instead of swallowing it", async () => {
   const callback = mocks.onClipboardUrl.mock.calls[0]?.[0];
   act(() => callback?.("https://example.com/missing.zip"));
 
-  await userEvent.click(screen.getByRole("button", { name: "Adicionar" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Adicionar" }));
   expect(await screen.findByText("probe failed with HTTP 404")).toBeInTheDocument();
 });
 
@@ -95,7 +116,7 @@ it("opens the add dialog to choose a format for a copied YouTube link", async ()
   const callback = mocks.onClipboardUrl.mock.calls[0]?.[0];
   act(() => callback?.(youtube));
 
-  await userEvent.click(screen.getByRole("button", { name: "Escolher formato" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Escolher formato" }));
   expect(mocks.addDownload).not.toHaveBeenCalled();
   expect(await screen.findByRole("dialog", { name: "Adicionar download" })).toBeInTheDocument();
   expect(screen.getByLabelText("URL")).toHaveValue(youtube);

@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -13,6 +14,9 @@ struct Bucket {
 struct Inner {
     bucket: Mutex<Bucket>,
     notify: Notify,
+    /// Cached limit (`0` = unlimited) so the hot path never takes the bucket lock
+    /// when no limit is configured.
+    limit: AtomicU64,
 }
 
 /// Token bucket shared by every connection of a download session.
@@ -33,6 +37,7 @@ impl SpeedLimiter {
                     last_refill: Instant::now(),
                 }),
                 notify: Notify::new(),
+                limit: AtomicU64::new(limit.unwrap_or(0)),
             }),
         }
     }
@@ -43,6 +48,10 @@ impl SpeedLimiter {
             Wait(Duration),
         }
 
+        // Unlimited is the default: skip the mutex entirely on the byte path.
+        if bytes == 0 || self.inner.limit.load(Ordering::Relaxed) == 0 {
+            return;
+        }
         while bytes > 0 {
             let notified = self.inner.notify.notified();
             tokio::pin!(notified);
@@ -83,11 +92,10 @@ impl SpeedLimiter {
 
     /// Bytes per second currently allowed; `None` when unlimited.
     pub fn limit(&self) -> Option<u64> {
-        self.inner
-            .bucket
-            .lock()
-            .expect("speed limiter poisoned")
-            .limit
+        match self.inner.limit.load(Ordering::Relaxed) {
+            0 => None,
+            limit => Some(limit),
+        }
     }
 
     pub fn set_limit(&self, limit: Option<u64>) {
@@ -105,6 +113,10 @@ impl SpeedLimiter {
                 };
             }
         }
+        // Publish after the bucket so a reader that sees a limit always finds it set.
+        self.inner
+            .limit
+            .store(limit.unwrap_or(0), Ordering::Relaxed);
         self.inner.notify.notify_waiters();
     }
 }

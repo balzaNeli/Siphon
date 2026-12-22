@@ -39,7 +39,7 @@ impl Database {
             Ok(conn
                 .query_row(
                     "SELECT 1 FROM downloads WHERE dir = ?1 AND filename = ?2
-                       AND state NOT IN ('completed', 'cancelled') LIMIT 1",
+                       AND state NOT IN ('completed', 'failed', 'cancelled') LIMIT 1",
                     params![dir.to_string_lossy(), filename],
                     |_| Ok(()),
                 )

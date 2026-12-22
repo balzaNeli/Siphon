@@ -48,7 +48,7 @@ impl Default for QueueConfig {
         Self {
             max_active_downloads: 3,
             connections_per_download: 8,
-            min_chunk_bytes: 1024 * 1024,
+            min_chunk_bytes: 512 * 1024,
             max_retries: 10,
             verify_hash_by_default: false,
         }

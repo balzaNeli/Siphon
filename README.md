@@ -127,10 +127,16 @@ Artifacts: NSIS installer on Windows, AppImage and `.deb` on Linux.
 - Hash verification, queue persistence and system tray
 - React interface with inspector and batched telemetry
 
-### v0.2 (current)
+### v0.2
 
 - BitTorrent / Magnet support on the same engine contract
 - Stream and video capture through yt-dlp / FFmpeg
+
+### v0.3.0 (current)
+
+- Command palette, multi-selection batch actions, context menu, and taskbar progress
+- Sonner toasts and native OS drag-and-drop support
+- Security hardening (drop-scoped `.txt` reading, validated destination dirs, UPnP opt-in)
 
 Known limitations: torrents stop seeding once complete, playlists are not captured (only
 the single video), pausing a live stream resumes it as a new segment, and a local `.torrent`

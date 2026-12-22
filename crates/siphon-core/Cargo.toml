@@ -21,4 +21,8 @@ serde_json.workspace = true
 tempfile.workspace = true
 axum.workspace = true
 futures-util.workspace = true
-tokio = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["test-util", "rt-multi-thread"] }
+
+[[example]]
+name = "bench_throughput"
+path = "examples/bench_throughput.rs"

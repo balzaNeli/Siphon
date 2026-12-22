@@ -80,6 +80,7 @@ export interface Settings {
   openFolderOnComplete: boolean;
   ytDlpPath: string | null;
   ffmpegPath: string | null;
+  torrentPortForwarding: boolean;
 }
 
 export interface SettingsPatch {
@@ -92,6 +93,7 @@ export interface SettingsPatch {
   openFolderOnComplete?: boolean;
   ytDlpPath?: string | null;
   ffmpegPath?: string | null;
+  torrentPortForwarding?: boolean;
 }
 
 export interface AddOptions {

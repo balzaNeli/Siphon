@@ -47,7 +47,8 @@ pub(crate) async fn run(
     };
     let options = AddTorrentOptions {
         output_folder: Some(folder.to_string_lossy().into_owned()),
-        // Resuming means reopening files already in the working folder.
+        // Required by librqbit 9.1 (session.rs:260-266) to reopen existing files on
+        // resume/seed; it does not truncate downloaded pieces.
         overwrite: true,
         initial_peers: (!peers.is_empty()).then_some(peers),
         ..Default::default()

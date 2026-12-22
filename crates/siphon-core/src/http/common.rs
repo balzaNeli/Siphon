@@ -1,15 +1,17 @@
 //! Helpers shared by the single-stream and multi-connection download paths.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use reqwest::header::CONTENT_RANGE;
 use tokio::sync::watch;
-use url::Url;
 
 use crate::engine::{DownloadControl, EngineEvent, ProgressListener};
 use crate::http::probe::probe;
 use crate::retry::{Backoff, EngineError, ErrorKind};
 use crate::state::DownloadState;
+use crate::types::Probe;
+use crate::writer::FileWriter;
 
 pub(crate) const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 pub(crate) const CHUNK_SNAPSHOT_INTERVAL: Duration = Duration::from_secs(1);
@@ -17,6 +19,33 @@ pub(crate) const IDLE_RETRY: Duration = Duration::from_millis(100);
 pub(crate) const MAX_RETRIES: u32 = 10;
 pub(crate) const BACKOFF_BASE: Duration = Duration::from_millis(500);
 pub(crate) const BACKOFF_CAP: Duration = Duration::from_secs(60);
+
+/// Bytes coalesced per connection before one positional write. Network reads arrive
+/// in much smaller pieces, so this cuts `pwrite` syscalls by an order of magnitude
+/// while staying well under the 256 KiB-per-connection budget.
+pub(crate) const IO_BUFFER_SIZE: usize = 128 * 1024;
+
+/// How often a worker refreshes the scheduler's speed estimate. The byte counters
+/// are atomic and updated on every flush; only the EWMA sample needs the lock.
+pub(crate) const SPEED_REPORT_INTERVAL: Duration = Duration::from_millis(100);
+
+/// Writes `buffer` at `*offset`, advances the offset and gives the allocation back
+/// to the buffer so the next read reuses it instead of allocating again.
+pub(crate) async fn flush_buffer(
+    writer: &Arc<FileWriter>,
+    offset: &mut u64,
+    buffer: &mut Vec<u8>,
+) -> Result<(), EngineError> {
+    if buffer.is_empty() {
+        return Ok(());
+    }
+    let data = std::mem::take(buffer);
+    let data = writer.write_at_async_reuse(*offset, data).await?;
+    *offset += data.len() as u64;
+    *buffer = data;
+    buffer.clear();
+    Ok(())
+}
 
 pub(crate) fn network_error(error: reqwest::Error) -> EngineError {
     let kind = if error.is_timeout() {
@@ -113,7 +142,7 @@ pub(crate) async fn await_new_url(
     total: Option<u64>,
     expected_etag: Option<&str>,
     listener: &ProgressListener,
-) -> Result<Option<Url>, EngineError> {
+) -> Result<Option<Probe>, EngineError> {
     loop {
         // A command sent before we started waiting is still unseen, so act on it first.
         if !control.has_changed().unwrap_or(false) && control.changed().await.is_err() {
@@ -138,7 +167,7 @@ pub(crate) async fn await_new_url(
                     ));
                 }
                 listener(EngineEvent::State(DownloadState::Downloading));
-                return Ok(Some(probed.final_url));
+                return Ok(Some(probed));
             }
             Some(DownloadControl::Pause | DownloadControl::Cancel) => return Ok(None),
             None => {}

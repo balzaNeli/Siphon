@@ -163,13 +163,13 @@ pub fn unique_filename_with(filename: &str, mut is_free: impl FnMut(&str) -> boo
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or(filename);
-    for n in 1u32.. {
+    for n in 1u32..100_000 {
         let candidate = format!("{stem} ({n}){extension}");
         if is_free(&candidate) {
             return candidate;
         }
     }
-    unreachable!("u32 suffix space exhausted")
+    format!("{stem} ({:016x}){extension}", fastrand::u64(..))
 }
 
 fn percent_decode(input: &str) -> String {

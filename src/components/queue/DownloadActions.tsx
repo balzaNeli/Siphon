@@ -1,18 +1,11 @@
 import { useState } from "react";
 
 import { runAction } from "../../lib/actions";
+import { PAUSABLE_STATES } from "../../lib/download-state";
 import { ipc } from "../../lib/ipc";
-import type { DownloadState, DownloadView } from "../../types";
+import type { DownloadView } from "../../types";
 import { ConfirmDialog } from "../modals/ConfirmDialog";
 import { Button } from "../ui/Button";
-
-const pausableStates = new Set<DownloadState>([
-  "queued",
-  "probing",
-  "downloading",
-  "retrying",
-  "awaitingUrl",
-]);
 
 function Icon({ path }: { path: string }) {
   return (
@@ -39,7 +32,7 @@ interface DownloadActionsProps {
 
 export function DownloadActions({ download, onUpdateUrl }: DownloadActionsProps) {
   const [confirmRestart, setConfirmRestart] = useState(false);
-  const canPause = pausableStates.has(download.state);
+  const canPause = PAUSABLE_STATES.has(download.state);
   const canResume = download.state === "paused";
   const act = (title: string, action: (id: string) => Promise<void>) => () =>
     void runAction(title, () => action(download.id));

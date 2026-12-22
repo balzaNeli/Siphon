@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, vi } from "vitest";
 
@@ -33,6 +33,33 @@ function seedDownloads(
 
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+it("renders dense rows in compact mode", () => {
+  seedDownloads(3);
+  useDownloadsStore.setState({ compact: true });
+  render(<DownloadList />);
+  expect(screen.getAllByTestId("download-row")[0]).toHaveClass("download-row--compact");
+  useDownloadsStore.setState({ compact: false });
+});
+
+it("opens the row context menu with its quick actions", async () => {
+  seedDownloads(1);
+  render(<DownloadList />);
+  fireEvent.contextMenu(screen.getByTestId("download-row"));
+  expect(await screen.findByText("Copiar URL")).toBeInTheDocument();
+  expect(screen.getByText("Abrir pasta do arquivo")).toBeInTheDocument();
+  expect(screen.getByText("Remover")).toBeInTheDocument();
+});
+
+it("adds a row to the batch selection with ctrl+click", async () => {
+  seedDownloads(2);
+  render(<DownloadList />);
+  const rows = screen.getAllByTestId("download-row");
+  fireEvent.click(rows[0] as HTMLElement, { ctrlKey: true });
+  expect(useDownloadsStore.getState().selectedIds).toEqual(["d0"]);
+  expect(await screen.findByText("1 selecionado")).toBeInTheDocument();
+  useDownloadsStore.getState().clearSelection();
 });
 
 it("renders only the virtualized window for 100 downloads", () => {

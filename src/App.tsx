@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { CommandPalette } from "./components/CommandPalette";
 import { InspectorDrawer } from "./components/inspector/InspectorDrawer";
 import { DropOverlay } from "./components/DropOverlay";
 import { Sidebar } from "./components/layout/Sidebar";
@@ -10,10 +11,11 @@ import { AddUrlModal } from "./components/modals/AddUrlModal";
 import { ConfirmDialog } from "./components/modals/ConfirmDialog";
 import { SettingsModal } from "./components/modals/SettingsModal";
 import { DownloadList } from "./components/queue/DownloadList";
-import { ToastViewport } from "./components/ui/Toast";
+import { SonnerViewport } from "./components/ui/SonnerViewport";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
+import { useTaskbarProgress } from "./hooks/useTaskbarProgress";
 import { reportError, runAction } from "./lib/actions";
-import { isYouTubeUrl } from "./lib/sources";
+import { isTorrentSource, isYouTubeUrl } from "./lib/sources";
 import { ipc } from "./lib/ipc";
 import { useDownloadsStore } from "./stores/downloads";
 import { useSettingsStore } from "./stores/settings";
@@ -23,11 +25,22 @@ export function App() {
   // null: the add dialog is closed; otherwise the URL it opens with.
   const [addUrl, setAddUrl] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [deleteFile, setDeleteFile] = useState(false);
+  useTaskbarProgress();
 
   useEffect(() => {
-    const unlisteners: Array<() => void> = [];
+    let cancelled = false;
+    const unlisteners: Array<Promise<() => void>> = [];
+    const register = (promise: Promise<() => void>) => {
+      unlisteners.push(promise);
+      void promise.then((unlisten) => {
+        if (cancelled) {
+          unlisten();
+        }
+      });
+    };
     const reload = () => {
       useDownloadsStore
         .getState()
@@ -39,14 +52,48 @@ export function App() {
       .getState()
       .load()
       .catch((error: unknown) => reportError("Não foi possível carregar as configurações", error));
-    void ipc
-      .onTelemetry((batch) => useDownloadsStore.getState().applyTelemetry(batch))
-      .then((unlisten) => unlisteners.push(unlisten));
-    void ipc
-      .onStateChange((event) => useDownloadsStore.getState().applyStateChange(event))
-      .then((unlisten) => unlisteners.push(unlisten));
-    void ipc
-      .onClipboardUrl((url) => {
+    register(
+      ipc.onTelemetry((batch) => useDownloadsStore.getState().applyTelemetry(batch)),
+    );
+    register(
+      ipc.onStateChange((event) => {
+        useDownloadsStore.getState().applyStateChange(event);
+        const download = useDownloadsStore.getState().items[event.id];
+        if (event.state === "completed") {
+          useToastsStore.getState().push({
+            kind: "success",
+            title: "Download concluído",
+            message: download?.filename,
+            action: {
+              label: "Abrir pasta",
+              run: () =>
+                void runAction("Não foi possível abrir a pasta", () =>
+                  ipc.reveal(event.id),
+                ),
+            },
+          });
+        } else if (event.state === "failed") {
+          useToastsStore.getState().push({
+            kind: "error",
+            title: "Download falhou",
+            message:
+              event.error ??
+              download?.errorMessage ??
+              download?.filename ??
+              undefined,
+            action: {
+              label: "Tentar novamente",
+              run: () =>
+                void runAction("Não foi possível tentar novamente", () =>
+                  ipc.retry(event.id),
+                ),
+            },
+          });
+        }
+      }),
+    );
+    register(
+      ipc.onClipboardUrl((url) => {
         // A YouTube video needs a format, so it opens the dialog instead of adding.
         const action = isYouTubeUrl(url)
           ? { label: "Escolher formato", run: () => setAddUrl(url) }
@@ -64,12 +111,13 @@ export function App() {
           message: url,
           action,
         });
-      })
-      .then((unlisten) => unlisteners.push(unlisten));
-    void ipc.onResync(reload).then((unlisten) => unlisteners.push(unlisten));
+      }),
+    );
+    register(ipc.onResync(reload));
     return () => {
-      for (const unlisten of unlisteners) {
-        unlisten();
+      cancelled = true;
+      for (const promise of unlisteners) {
+        void promise.then((unlisten) => unlisten());
       }
     };
   }, []);
@@ -83,7 +131,8 @@ export function App() {
   useKeyboardShortcuts({
     onAddUrl: () => setAddUrl(""),
     onDelete: setDeleteId,
-    enabled: addUrl === null && !deleteId && !settingsOpen,
+    onCommandPalette: () => setCommandOpen(true),
+    enabled: addUrl === null && !deleteId && !settingsOpen && !commandOpen,
   });
 
   // Dropped links and files go straight to the queue; YouTube still needs a format.
@@ -95,7 +144,15 @@ export function App() {
       }
       void runAction("Falha ao adicionar", () =>
         useDownloadsStore.getState().addDownload(source),
-      );
+      ).then((added) => {
+        if (added && isTorrentSource(source)) {
+          useToastsStore.getState().push({
+            kind: "success",
+            title: "Torrent adicionado",
+            message: source,
+          });
+        }
+      });
     }
   };
 
@@ -109,7 +166,13 @@ export function App() {
       <div className="app-body">
         <Sidebar />
         <main className="queue-canvas" data-testid="queue-canvas">
-          <DownloadList onAddUrl={() => setAddUrl("")} />
+          <DownloadList
+            onAddUrl={() => setAddUrl("")}
+            onRemoveRequest={(id) => {
+              setDeleteFile(false);
+              setDeleteId(id);
+            }}
+          />
         </main>
         <InspectorDrawer />
       </div>
@@ -152,7 +215,14 @@ export function App() {
         </ConfirmDialog>
       )}
 
-      <ToastViewport />
+      <CommandPalette
+        open={commandOpen}
+        onOpenChange={setCommandOpen}
+        onAddUrl={(url) => setAddUrl(url ?? "")}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onSources={enqueueSources}
+      />
+      <SonnerViewport />
       <DropOverlay onSources={enqueueSources} />
     </div>
   );

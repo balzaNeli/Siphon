@@ -33,7 +33,7 @@ impl TorrentConfig {
             trackers: true,
             local_discovery: true,
             listen: Some(SocketAddr::from((Ipv6Addr::UNSPECIFIED, 0))),
-            port_forwarding: true,
+            port_forwarding: false,
             state_dir: Some(state_dir),
             extra_peers: Vec::new(),
             poll_interval: Duration::from_millis(500),

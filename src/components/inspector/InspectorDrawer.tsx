@@ -73,7 +73,10 @@ export function InspectorDrawer() {
         </div>
         <div>
           <dt>Destino</dt>
-          <dd>{download.dir}</dd>
+          <dd className="inspector__path">
+            <span className="inspector__value">{download.dir}</span>
+            <CopyButton value={download.dir} label="Copiar caminho" />
+          </dd>
         </div>
         <div>
           <dt>Tamanho</dt>

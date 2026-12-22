@@ -56,7 +56,8 @@ impl QueueManager {
         } else {
             record.dir.join(&record.filename)
         };
-        let computed = tokio::task::spawn_blocking(move || hash_file(&path, algorithm))
+        let path_to_hash = path.clone();
+        let computed = tokio::task::spawn_blocking(move || hash_file(&path_to_hash, algorithm))
             .await
             .map_err(|join| EngineError::new(ErrorKind::Storage, format!("hash task: {join}")))??;
         let matches = record
@@ -67,6 +68,14 @@ impl QueueManager {
         self.db
             .set_hash_result(record.id, Some(&computed), status)?;
         if !matches {
+            if let Err(err) = std::fs::remove_file(&path) {
+                if err.kind() != std::io::ErrorKind::NotFound {
+                    eprintln!(
+                        "siphon: failed to remove mismatched file {}: {err}",
+                        path.display()
+                    );
+                }
+            }
             self.db.replace_chunks(record.id, &[])?;
             self.db.update_download_progress(record.id, 0, now_ms())?;
             let error = EngineError::new(

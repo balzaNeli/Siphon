@@ -147,6 +147,48 @@ it("records the error of a failed download and clears live numbers", () => {
   expect(useDownloadsStore.getState().items["d1"]?.errorMessage).toBeNull();
 });
 
+it("toggles, ranges and clears a batch selection", () => {
+  seedDownloads();
+  useDownloadsStore.getState().toggleSelected("d1");
+  useDownloadsStore.getState().toggleSelected("d3");
+  expect(useDownloadsStore.getState().selectedIds).toEqual(["d1", "d3"]);
+
+  // The anchor is d3, so the range goes backwards over the visible order.
+  useDownloadsStore.getState().selectRange("d2");
+  expect(useDownloadsStore.getState().selectedIds).toEqual(["d2", "d3"]);
+
+  useDownloadsStore.getState().clearSelection();
+  expect(useDownloadsStore.getState().selectedIds).toEqual([]);
+  expect(useDownloadsStore.getState().selectionAnchor).toBeNull();
+});
+
+it("selects every visible row and drops the selection when a filter changes", () => {
+  seedDownloads();
+  useDownloadsStore.getState().selectAllVisible();
+  expect(useDownloadsStore.getState().selectedIds).toHaveLength(3);
+  useDownloadsStore.getState().setProtocolFilter("http");
+  expect(useDownloadsStore.getState().selectedIds).toEqual([]);
+});
+
+it("filters by protocol and cycles through the options", () => {
+  useDownloadsStore.setState({
+    items: {
+      h: downloadFixture({ id: "h", protocol: "http" }),
+      t: downloadFixture({ id: "t", protocol: "torrent" }),
+      m: downloadFixture({ id: "m", protocol: "media" }),
+    },
+    order: ["h", "t", "m"],
+    protocolFilter: null,
+  });
+  useDownloadsStore.getState().setProtocolFilter("torrent");
+  expect(visibleDownloads(useDownloadsStore.getState()).map((d) => d.id)).toEqual(["t"]);
+
+  useDownloadsStore.getState().cycleProtocolFilter(); // torrent -> media
+  expect(useDownloadsStore.getState().protocolFilter).toBe("media");
+  useDownloadsStore.getState().cycleProtocolFilter(); // media -> null
+  expect(useDownloadsStore.getState().protocolFilter).toBeNull();
+});
+
 it("reloads the list while keeping cached chunks", async () => {
   const mocks = mockIpc();
   mocks.listDownloads.mockResolvedValue([downloadFixture({ id: "d1", state: "paused" })]);

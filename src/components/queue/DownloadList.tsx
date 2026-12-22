@@ -1,30 +1,55 @@
-import { useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
+import type { MouseEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 
 import { useDownloadsStore, visibleDownloads } from "../../stores/downloads";
 import { UpdateUrlModal } from "../modals/UpdateUrlModal";
+import { BatchBar } from "./BatchBar";
 import { DownloadRow } from "./DownloadRow";
 import { EmptyState } from "./EmptyState";
 
-const ROW_HEIGHT = 84;
+const CARD_ROW_HEIGHT = 84;
+const COMPACT_ROW_HEIGHT = 36;
 
 interface DownloadListProps {
   onAddUrl?: () => void;
+  onRemoveRequest?: (id: string) => void;
 }
 
-export function DownloadList({ onAddUrl }: DownloadListProps) {
+export function DownloadList({ onAddUrl, onRemoveRequest }: DownloadListProps) {
   const parentRef = useRef<HTMLDivElement>(null);
   const downloads = useDownloadsStore(useShallow(visibleDownloads));
   const selectedId = useDownloadsStore((state) => state.selectedId);
+  const selectedIds = useDownloadsStore((state) => state.selectedIds);
+  const compact = useDownloadsStore((state) => state.compact);
   const [updateUrlId, setUpdateUrlId] = useState<string | null>(null);
+  const rowHeight = compact ? COMPACT_ROW_HEIGHT : CARD_ROW_HEIGHT;
 
   const virtualizer = useVirtualizer({
     count: downloads.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => ROW_HEIGHT,
-    overscan: 8,
+    estimateSize: () => rowHeight,
+    overscan: compact ? 16 : 8,
   });
+
+  // Row height is not measured from the DOM: reset the cache when density flips.
+  useEffect(() => {
+    virtualizer.measure();
+  }, [compact, virtualizer]);
+
+  const handleRowClick = (id: string, event: MouseEvent<HTMLElement>) => {
+    const state = useDownloadsStore.getState();
+    if (event.shiftKey) {
+      state.selectRange(id);
+    } else if (event.ctrlKey || event.metaKey) {
+      state.toggleSelected(id);
+    } else {
+      state.select(id);
+    }
+  };
+
+  const removeRequest = onRemoveRequest ?? (() => {});
 
   if (downloads.length === 0) {
     return <EmptyState onAddUrl={onAddUrl} />;
@@ -32,7 +57,11 @@ export function DownloadList({ onAddUrl }: DownloadListProps) {
 
   return (
     <>
-      <div ref={parentRef} className="download-list" data-testid="download-list">
+      <div
+        ref={parentRef}
+        className={`download-list${compact ? " download-list--compact" : ""}`}
+        data-testid="download-list"
+      >
         <div
           className="download-list__inner"
           style={{ height: `${virtualizer.getTotalSize()}px` }}
@@ -53,14 +82,20 @@ export function DownloadList({ onAddUrl }: DownloadListProps) {
               >
                 <DownloadRow
                   download={download}
-                  selected={selectedId === download.id}
+                  compact={compact}
+                  selected={
+                    selectedId === download.id || selectedIds.includes(download.id)
+                  }
                   onUpdateUrl={setUpdateUrlId}
+                  onRemove={removeRequest}
+                  onClick={(event) => handleRowClick(download.id, event)}
                 />
               </div>
             );
           })}
         </div>
       </div>
+      <BatchBar />
       {updateUrlId && (
         <UpdateUrlModal downloadId={updateUrlId} onClose={() => setUpdateUrlId(null)} />
       )}

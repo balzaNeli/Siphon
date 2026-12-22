@@ -43,6 +43,7 @@ pub async fn download_add(
     let options = options
         .unwrap_or_default()
         .into_queue(settings.download_dir);
+    validate_destination_dir(&options.destination_dir)?;
     let id = state.queue.add(url, options).await.map_err(message)?;
     let record = state
         .db
@@ -50,6 +51,21 @@ pub async fn download_add(
         .map_err(message)?
         .ok_or_else(|| "download not found".to_string())?;
     Ok(DownloadView::from_record(&record))
+}
+
+fn validate_destination_dir(dir: &std::path::Path) -> CommandResult<()> {
+    if dir.as_os_str().is_empty() {
+        return Err("a pasta de destino não pode ficar vazia".to_string());
+    }
+    if !dir.is_absolute() {
+        return Err("a pasta de destino deve ser um caminho absoluto".to_string());
+    }
+    let meta = std::fs::metadata(dir)
+        .map_err(|_| "a pasta de destino não existe ou não está acessível".to_string())?;
+    if !meta.is_dir() {
+        return Err("o caminho de destino não é uma pasta".to_string());
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -176,6 +192,42 @@ pub fn download_reveal(
         .map_err(message)
 }
 
+/// Reads a `.txt` list of URLs dropped from the OS. Native drops only carry the
+/// path, so the webview cannot read the file itself without a filesystem plugin.
+/// Only paths previously delivered by Tauri's native `DragDropEvent::Drop` are accepted.
+#[tauri::command]
+pub fn read_text_file(state: State<'_, AppState>, path: String) -> CommandResult<String> {
+    const MAX_BYTES: u64 = 8 * 1024 * 1024;
+    let raw = std::path::Path::new(&path);
+    if !raw.is_absolute() {
+        return Err("caminho inválido".to_string());
+    }
+    let is_txt = raw
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("txt"));
+    if !is_txt {
+        return Err("apenas listas .txt podem ser lidas".to_string());
+    }
+    let canonical = std::fs::canonicalize(raw).map_err(|_| "arquivo não encontrado".to_string())?;
+    let allowed = state
+        .allowed_drop_paths
+        .lock()
+        .map_err(|_| "falha ao validar arquivo".to_string())?
+        .remove(&canonical);
+    if !allowed {
+        return Err(
+            "leitura negada: apenas arquivos .txt arrastados para a janela podem ser lidos"
+                .to_string(),
+        );
+    }
+    let size = std::fs::metadata(&canonical).map_err(message)?.len();
+    if size > MAX_BYTES {
+        return Err("lista .txt muito grande".to_string());
+    }
+    std::fs::read_to_string(&canonical).map_err(message)
+}
+
 #[tauri::command]
 pub fn settings_get(state: State<'_, AppState>) -> CommandResult<Settings> {
     state.queue.settings().map_err(message)
@@ -201,4 +253,20 @@ pub async fn settings_set(
 #[tauri::command]
 pub async fn tools_status(state: State<'_, AppState>) -> CommandResult<ToolStatus> {
     Ok(state.media.status().await)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_destination_dir;
+    use std::path::Path;
+
+    #[test]
+    fn validates_destination_dir() {
+        let tmp = std::env::temp_dir();
+        assert!(validate_destination_dir(&tmp).is_ok());
+        assert!(validate_destination_dir(Path::new("")).is_err());
+        assert!(validate_destination_dir(Path::new("relative/dir")).is_err());
+        let missing = tmp.join("siphon-definitely-missing-dir-123456");
+        assert!(validate_destination_dir(&missing).is_err());
+    }
 }

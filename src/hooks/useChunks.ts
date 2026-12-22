@@ -1,16 +1,10 @@
 import { useEffect } from "react";
 
+import { ACTIVE_STATES } from "../lib/download-state";
 import { ipc } from "../lib/ipc";
 import { useDownloadsStore } from "../stores/downloads";
 import type { DownloadState } from "../types";
 
-const ACTIVE_STATES = new Set<DownloadState>([
-  "downloading",
-  "probing",
-  "retrying",
-  "awaitingUrl",
-  "verifying",
-]);
 const REFRESH_MS = 2000;
 
 /// Loads a download's chunk map into the shared cache and refreshes it while active.

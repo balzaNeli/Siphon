@@ -323,7 +323,14 @@ impl QueueManager {
         files::adopt_legacy_partial(record)?;
         let part = files::part_path(&record.dir, &record.filename);
         let Some(total_bytes) = record.size_bytes.filter(|_| part.exists()) else {
+            if !part.exists() && record.size_bytes.is_some() {
+                eprintln!(
+                    "siphon: partial file missing for {} ({}); restarting from 0",
+                    record.filename, record.id
+                );
+            }
             self.db.replace_chunks(record.id, &[])?;
+            self.db.update_download_progress(record.id, 0, now_ms())?;
             return Ok(None);
         };
         Ok(Some(ResumeState {

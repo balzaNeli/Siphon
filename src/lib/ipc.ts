@@ -27,6 +27,7 @@ export const ipc = {
     invoke<void>("download_remove", { id, deleteFile }),
   openFile: (id: string) => invoke<void>("download_open_file", { id }),
   reveal: (id: string) => invoke<void>("download_reveal", { id }),
+  readTextFile: (path: string) => invoke<string>("read_text_file", { path }),
   chunks: (id: string) => invoke<ChunkView[]>("download_chunks", { id }),
   pauseAll: () => invoke<void>("download_pause_all"),
   resumeAll: () => invoke<void>("download_resume_all"),

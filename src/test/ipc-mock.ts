@@ -47,6 +47,7 @@ export function settingsFixture(overrides: Partial<Settings> = {}): Settings {
     openFolderOnComplete: true,
     ytDlpPath: null,
     ffmpegPath: null,
+    torrentPortForwarding: false,
     ...overrides,
   };
 }
@@ -85,6 +86,7 @@ export function mockIpc() {
     remove: vi.spyOn(ipc, "remove").mockResolvedValue(undefined),
     openFile: vi.spyOn(ipc, "openFile").mockResolvedValue(undefined),
     reveal: vi.spyOn(ipc, "reveal").mockResolvedValue(undefined),
+    readTextFile: vi.spyOn(ipc, "readTextFile").mockResolvedValue(""),
     chunks: vi.spyOn(ipc, "chunks").mockResolvedValue([]),
     pauseAll: vi.spyOn(ipc, "pauseAll").mockResolvedValue(undefined),
     resumeAll: vi.spyOn(ipc, "resumeAll").mockResolvedValue(undefined),

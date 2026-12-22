@@ -34,9 +34,12 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
   const save = useSettingsStore((state) => state.save);
   const [draft, setDraft] = useState<Settings | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [dirty, setDirty] = useState(false);
 
   useEffect(() => {
     if (!open) {
+      setDraft(null);
+      setDirty(false);
       return;
     }
     setError(null);
@@ -46,16 +49,17 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
   }, [open, load]);
 
   useEffect(() => {
-    if (settings) {
+    if (open && settings && !dirty) {
       setDraft(settings);
     }
-  }, [settings]);
+  }, [open, settings, dirty]);
 
   if (!open || !draft) {
     return null;
   }
 
   const patch = (values: Partial<Settings>) => {
+    setDirty(true);
     setDraft({ ...draft, ...values });
     setError(null);
   };
@@ -87,6 +91,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
         openFolderOnComplete: draft.openFolderOnComplete,
         ytDlpPath: optionalPath(draft.ytDlpPath),
         ffmpegPath: optionalPath(draft.ffmpegPath),
+        torrentPortForwarding: draft.torrentPortForwarding,
       });
     } catch (failure) {
       setError(errorText(failure));
@@ -194,6 +199,14 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
           onChange={(event) => patch({ openFolderOnComplete: event.target.checked })}
         />
         Abrir pasta ao concluir
+      </label>
+      <label className="checkbox">
+        <input
+          type="checkbox"
+          checked={draft.torrentPortForwarding}
+          onChange={(event) => patch({ torrentPortForwarding: event.target.checked })}
+        />
+        Redirecionar porta UPnP para torrents (requer reinício)
       </label>
 
       <MediaToolsSection

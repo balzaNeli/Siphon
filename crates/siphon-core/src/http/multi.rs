@@ -74,7 +74,7 @@ pub(crate) async fn run_multi(
         retries: AtomicU32::new(0),
     });
 
-    let validator = if_range_validator(probed.etag.as_deref(), probed.last_modified.as_deref());
+    let mut validator = if_range_validator(probed.etag.as_deref(), probed.last_modified.as_deref());
     let mut url = probed.final_url.clone();
     loop {
         let context = WorkerContext {
@@ -87,7 +87,7 @@ pub(crate) async fn run_multi(
             limiter: limiter.clone(),
         };
         let error = run_workers(context, connections, &control, &listener, &prefix).await;
-        shared.active.store(0, Ordering::SeqCst);
+        shared.active.store(0, Ordering::Relaxed);
         match error {
             None => break,
             Some(error) if error.kind == ErrorKind::AuthExpired => {
@@ -106,7 +106,13 @@ pub(crate) async fn run_multi(
                 )
                 .await
                 {
-                    Ok(Some(new_url)) => url = new_url,
+                    Ok(Some(new_probe)) => {
+                        url = new_probe.final_url;
+                        validator = if_range_validator(
+                            new_probe.etag.as_deref(),
+                            new_probe.last_modified.as_deref(),
+                        );
+                    }
                     Ok(None) => break,
                     Err(error) => return Err(error),
                 }
@@ -195,8 +201,8 @@ async fn run_workers(
         tokio::select! {
             _ = ticker.tick() => {
                 listener(EngineEvent::Progress {
-                    downloaded_bytes: shared.downloaded.load(Ordering::SeqCst),
-                    active_connections: shared.active.load(Ordering::SeqCst),
+                    downloaded_bytes: shared.downloaded.load(Ordering::Relaxed),
+                    active_connections: shared.active.load(Ordering::Relaxed),
                 });
                 if last_snapshot.elapsed() >= CHUNK_SNAPSHOT_INTERVAL {
                     // Take the snapshot first: the listener may persist it, and the

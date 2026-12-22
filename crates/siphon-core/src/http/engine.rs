@@ -28,7 +28,9 @@ impl HttpDownloadEngine {
         Self {
             client,
             connections: 8,
-            min_chunk: 1024 * 1024,
+            // Half a MiB: a slow tail can still be split (needs 2x min) while the
+            // fast connections finish the rest of the file.
+            min_chunk: 512 * 1024,
             limiter: Arc::new(SpeedLimiter::new(None)),
         }
     }

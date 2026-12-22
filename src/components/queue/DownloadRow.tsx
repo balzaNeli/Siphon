@@ -1,3 +1,5 @@
+import type { MouseEvent } from "react";
+
 import { useChunks } from "../../hooks/useChunks";
 import {
   formatBytes,
@@ -11,6 +13,7 @@ import { useDownloadsStore } from "../../stores/downloads";
 import type { ChunkView, DownloadState, DownloadView } from "../../types";
 import { ChunkMap } from "./ChunkMap";
 import { DownloadActions } from "./DownloadActions";
+import { DownloadContextMenu } from "./DownloadContextMenu";
 
 const STATE_LABELS: Record<DownloadState, string> = {
   queued: "Na fila",
@@ -46,24 +49,62 @@ const EMPTY_CHUNKS: ChunkView[] = [];
 interface DownloadRowProps {
   download: DownloadView;
   selected?: boolean;
+  compact?: boolean;
   onUpdateUrl?: (id: string) => void;
+  onRemove: (id: string) => void;
+  onClick?: (event: MouseEvent<HTMLElement>) => void;
 }
 
-export function DownloadRow({ download, selected = false, onUpdateUrl }: DownloadRowProps) {
+export function DownloadRow({
+  download,
+  selected = false,
+  compact = false,
+  onUpdateUrl,
+  onRemove,
+  onClick,
+}: DownloadRowProps) {
   const select = useDownloadsStore((state) => state.select);
   const chunks =
     useDownloadsStore((state) => state.chunksById[download.id]) ?? EMPTY_CHUNKS;
   const isHttp = download.protocol === "http";
-  useChunks(download.id, download.state, isHttp);
+  // Dense rows do not show the map, so they do not need to poll chunks either.
+  useChunks(download.id, download.state, isHttp && !compact);
 
   const percent = progressPercent(download.downloadedBytes, download.totalBytes);
+  const handleClick = onClick ?? (() => select(download.id));
 
-  return (
+  const row = compact ? (
+    <article
+      className={`download-row download-row--compact${selected ? " download-row--selected" : ""}`}
+      data-testid="download-row"
+      aria-selected={selected}
+      onClick={handleClick}
+    >
+      <span
+        className={`state-dot state-dot--${STATE_TONES[download.state]}`}
+        aria-hidden="true"
+      />
+      <span className="download-row__filename" title={download.filename}>
+        {download.filename}
+      </span>
+      <span className={`protocol-badge protocol-badge--${download.protocol}`}>
+        {PROTOCOL_BADGES[download.protocol]}
+      </span>
+      <span className="download-row__compact-percent telemetry">
+        {formatPercent(download.downloadedBytes, download.totalBytes)}
+      </span>
+      <span className="download-row__compact-speed telemetry">
+        {formatSpeed(download.speedBps)}
+      </span>
+      <span className="download-row__compact-state">{STATE_LABELS[download.state]}</span>
+      <DownloadActions download={download} onUpdateUrl={onUpdateUrl} />
+    </article>
+  ) : (
     <article
       className={`download-row${selected ? " download-row--selected" : ""}`}
       data-testid="download-row"
       aria-selected={selected}
-      onClick={() => select(download.id)}
+      onClick={handleClick}
     >
       <div className="download-row__main">
         <div className="download-row__title">
@@ -108,5 +149,15 @@ export function DownloadRow({ download, selected = false, onUpdateUrl }: Downloa
       </div>
       <DownloadActions download={download} onUpdateUrl={onUpdateUrl} />
     </article>
+  );
+
+  return (
+    <DownloadContextMenu
+      download={download}
+      onUpdateUrl={onUpdateUrl}
+      onRemove={onRemove}
+    >
+      {row}
+    </DownloadContextMenu>
   );
 }

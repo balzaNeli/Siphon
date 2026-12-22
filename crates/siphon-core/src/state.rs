@@ -45,7 +45,6 @@ impl DownloadState {
                 AwaitingUrl,
                 Paused,
                 Verifying,
-                Completed,
                 Failed,
                 Cancelled,
                 Queued,
@@ -165,6 +164,7 @@ mod tests {
         assert!(DownloadState::Queued.can_transition_to(DownloadState::Probing));
         assert!(DownloadState::Queued.can_transition_to(DownloadState::Cancelled));
         assert!(!DownloadState::Queued.can_transition_to(DownloadState::Completed));
+        assert!(!DownloadState::Probing.can_transition_to(DownloadState::Completed));
     }
 
     #[test]

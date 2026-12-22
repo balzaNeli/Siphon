@@ -67,6 +67,37 @@ impl FileWriter {
             })?
     }
 
+    /// Like [`write_at_async`](Self::write_at_async), but hands the allocation back to the
+    /// caller so a worker reuses one buffer instead of allocating per socket read.
+    pub async fn write_at_async_reuse(
+        self: &Arc<Self>,
+        offset: u64,
+        data: Vec<u8>,
+    ) -> Result<Vec<u8>, EngineError> {
+        let writer = Arc::clone(self);
+        tokio::task::spawn_blocking(move || {
+            writer.write_at(offset, &data)?;
+            Ok::<_, EngineError>(data)
+        })
+        .await
+        .map_err(|err| EngineError::new(ErrorKind::Storage, format!("write task failed: {err}")))?
+    }
+
+    /// Truncates or extends the underlying file to `len` bytes.
+    pub fn truncate(&self, len: u64) -> Result<(), EngineError> {
+        self.file.set_len(len).map_err(|err| map_io_error(&err))
+    }
+
+    /// Truncates or extends the file on the blocking pool.
+    pub async fn truncate_async(self: &Arc<Self>, len: u64) -> Result<(), EngineError> {
+        let writer = Arc::clone(self);
+        tokio::task::spawn_blocking(move || writer.truncate(len))
+            .await
+            .map_err(|err| {
+                EngineError::new(ErrorKind::Storage, format!("truncate task failed: {err}"))
+            })?
+    }
+
     pub fn finish(self) -> Result<(), EngineError> {
         self.file.sync_all().map_err(|err| map_io_error(&err))
     }
@@ -171,6 +202,25 @@ mod tests {
         for i in 0..4usize {
             assert!(data[i * 4096..(i + 1) * 4096].iter().all(|b| *b == i as u8));
         }
+    }
+
+    #[tokio::test]
+    async fn async_write_hands_the_allocation_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("reuse.bin");
+        let writer = Arc::new(FileWriter::create(&path, Some(8)).unwrap());
+        let mut buffer = Vec::with_capacity(8);
+        buffer.extend_from_slice(b"abcd");
+        let capacity = buffer.capacity();
+
+        buffer = writer.write_at_async_reuse(0, buffer).await.unwrap();
+        assert_eq!(buffer.as_slice(), b"abcd");
+        assert_eq!(buffer.capacity(), capacity, "allocation must be reused");
+
+        buffer.clear();
+        buffer.extend_from_slice(b"efgh");
+        let _ = writer.write_at_async_reuse(4, buffer).await.unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"abcdefgh");
     }
 
     #[test]

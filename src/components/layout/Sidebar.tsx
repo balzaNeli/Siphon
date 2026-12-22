@@ -1,5 +1,8 @@
+import { useMemo } from "react";
+
+import { ACTIVE_STATES } from "../../lib/download-state";
 import { useDownloadsStore } from "../../stores/downloads";
-import type { CategoryFilter, DownloadState, StatusFilter } from "../../types";
+import type { CategoryFilter, StatusFilter } from "../../types";
 import { Icon, type IconName } from "../ui/Icon";
 import { BandwidthSparkline } from "./BandwidthSparkline";
 
@@ -24,28 +27,52 @@ const categories: Array<{
   { id: "other", label: "Outros", icon: "other" },
 ];
 
-const ACTIVE_STATES: DownloadState[] = [
-  "downloading",
-  "probing",
-  "retrying",
-  "awaitingUrl",
-  "verifying",
-];
+interface SidebarCounts {
+  status: Record<StatusFilter, number>;
+  category: Record<Exclude<CategoryFilter, null>, number>;
+}
+
+/** Serialized summary so telemetry ticks that only touch bytes/speed do not re-render Sidebar. */
+function countsSignature(items: ReturnType<typeof useDownloadsStore.getState>["items"]): string {
+  const values = Object.values(items);
+  let active = 0;
+  let queued = 0;
+  let completed = 0;
+  const cat: Record<string, number> = {};
+  for (const download of values) {
+    if (ACTIVE_STATES.has(download.state)) active += 1;
+    if (download.state === "queued") queued += 1;
+    if (download.state === "completed") completed += 1;
+    cat[download.category] = (cat[download.category] ?? 0) + 1;
+  }
+  const catPart = categories.map((item) => cat[item.id] ?? 0).join(",");
+  return `${values.length}|${active}|${queued}|${completed}|${catPart}`;
+}
 
 export function Sidebar() {
   const statusFilter = useDownloadsStore((state) => state.statusFilter);
   const categoryFilter = useDownloadsStore((state) => state.categoryFilter);
   const setStatusFilter = useDownloadsStore((state) => state.setStatusFilter);
   const setCategoryFilter = useDownloadsStore((state) => state.setCategoryFilter);
-  const items = useDownloadsStore((state) => state.items);
+  const signature = useDownloadsStore((state) => countsSignature(state.items));
 
-  const downloads = Object.values(items);
-  const counts: Record<StatusFilter, number> = {
-    all: downloads.length,
-    active: downloads.filter((download) => ACTIVE_STATES.includes(download.state)).length,
-    queued: downloads.filter((download) => download.state === "queued").length,
-    completed: downloads.filter((download) => download.state === "completed").length,
-  };
+  const counts = useMemo<SidebarCounts>(() => {
+    const [allStr, activeStr, queuedStr, completedStr, catStr = ""] = signature.split("|");
+    const catValues = catStr.split(",").map((part) => Number(part) || 0);
+    const category = {} as Record<Exclude<CategoryFilter, null>, number>;
+    categories.forEach((item, index) => {
+      category[item.id] = catValues[index] ?? 0;
+    });
+    return {
+      status: {
+        all: Number(allStr) || 0,
+        active: Number(activeStr) || 0,
+        queued: Number(queuedStr) || 0,
+        completed: Number(completedStr) || 0,
+      },
+      category,
+    };
+  }, [signature]);
 
   return (
     <aside className="sidebar" data-testid="sidebar">
@@ -62,7 +89,7 @@ export function Sidebar() {
             <Icon name={item.icon} />
             <span className="sidebar__label">{item.label}</span>
             <span className="sidebar__count telemetry" data-testid={`count-${item.id}`}>
-              {counts[item.id]}
+              {counts.status[item.id]}
             </span>
           </button>
         ))}
@@ -82,7 +109,7 @@ export function Sidebar() {
             <Icon name={item.icon} />
             <span className="sidebar__label">{item.label}</span>
             <span className="sidebar__count telemetry">
-              {downloads.filter((download) => download.category === item.id).length}
+              {counts.category[item.id]}
             </span>
           </button>
         ))}

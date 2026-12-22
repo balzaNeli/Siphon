@@ -1,8 +1,14 @@
+import { AlignJustify } from "lucide-react";
 import { useState } from "react";
 
-import { reportError, runAction } from "../../lib/actions";
+import { clearFinishedDownloads, reportError, runAction } from "../../lib/actions";
 import { ipc } from "../../lib/ipc";
-import { INVALID_SOURCE, isValidSource, isYouTubeUrl } from "../../lib/sources";
+import {
+  INVALID_SOURCE,
+  isValidSource,
+  isYouTubeUrl,
+  PROTOCOL_NAMES,
+} from "../../lib/sources";
 import { useDownloadsStore } from "../../stores/downloads";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
@@ -16,6 +22,10 @@ interface ToolbarProps {
 export function Toolbar({ onAddUrl, onOpenSettings }: ToolbarProps) {
   const search = useDownloadsStore((state) => state.search);
   const setSearch = useDownloadsStore((state) => state.setSearch);
+  const compact = useDownloadsStore((state) => state.compact);
+  const toggleCompact = useDownloadsStore((state) => state.toggleCompact);
+  const protocolFilter = useDownloadsStore((state) => state.protocolFilter);
+  const cycleProtocolFilter = useDownloadsStore((state) => state.cycleProtocolFilter);
   const [quickUrl, setQuickUrl] = useState("");
   const hasFinished = useDownloadsStore((state) =>
     Object.values(state.items).some(
@@ -45,13 +55,7 @@ export function Toolbar({ onAddUrl, onOpenSettings }: ToolbarProps) {
 
   // Only forgets completed and cancelled entries: the downloaded files stay where they are.
   const clearFinished = () =>
-    runAction("Não foi possível limpar a lista", async () => {
-      const cleared = await ipc.clearFinished();
-      const { removeDownload } = useDownloadsStore.getState();
-      for (const id of cleared) {
-        removeDownload(id);
-      }
-    });
+    runAction("Não foi possível limpar a lista", clearFinishedDownloads);
 
   return (
     <div className="toolbar" data-testid="toolbar">
@@ -92,6 +96,25 @@ export function Toolbar({ onAddUrl, onOpenSettings }: ToolbarProps) {
         value={search}
         onChange={(event) => setSearch(event.target.value)}
       />
+      {protocolFilter && (
+        <button
+          type="button"
+          className="toolbar__filter telemetry"
+          title="Filtrar por protocolo (clique para alternar)"
+          onClick={cycleProtocolFilter}
+        >
+          {PROTOCOL_NAMES[protocolFilter]}
+        </button>
+      )}
+      <Button
+        variant="icon"
+        aria-label={compact ? "Mostrar cards" : "Modo compacto"}
+        aria-pressed={compact}
+        title="Modo compacto (Ctrl+Shift+D)"
+        onClick={toggleCompact}
+      >
+        <AlignJustify size={14} aria-hidden="true" />
+      </Button>
       <Button variant="icon" aria-label="Configurações" onClick={onOpenSettings}>
         <Icon name="settings" />
       </Button>

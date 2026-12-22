@@ -89,6 +89,8 @@ pub struct Settings {
     pub yt_dlp_path: Option<PathBuf>,
     /// FFmpeg executable; `None` searches the PATH.
     pub ffmpeg_path: Option<PathBuf>,
+    /// Ask the router to forward the BitTorrent listening port via UPnP.
+    pub torrent_port_forwarding: bool,
 }
 
 impl Default for Settings {
@@ -103,6 +105,7 @@ impl Default for Settings {
             open_folder_on_complete: true,
             yt_dlp_path: None,
             ffmpeg_path: None,
+            torrent_port_forwarding: false,
         }
     }
 }
@@ -129,6 +132,14 @@ impl Settings {
         }
         if self.download_dir.as_os_str().is_empty() {
             return Err("a pasta de downloads não pode ficar vazia".into());
+        }
+        if !self.download_dir.is_absolute() {
+            return Err("a pasta de downloads deve ser um caminho absoluto".into());
+        }
+        if self.global_speed_limit == Some(0) {
+            return Err(
+                "o limite de velocidade deve ser maior que zero ou vazio (ilimitado)".into(),
+            );
         }
         Ok(())
     }
@@ -178,6 +189,9 @@ impl Settings {
         if let Some(value) = &patch.ffmpeg_path {
             self.ffmpeg_path = non_blank(value);
         }
+        if let Some(value) = patch.torrent_port_forwarding {
+            self.torrent_port_forwarding = value;
+        }
     }
 }
 
@@ -198,6 +212,7 @@ pub struct SettingsPatch {
     pub yt_dlp_path: Option<Option<PathBuf>>,
     #[serde(default, deserialize_with = "present_value")]
     pub ffmpeg_path: Option<Option<PathBuf>>,
+    pub torrent_port_forwarding: Option<bool>,
 }
 
 fn non_blank(path: &Option<PathBuf>) -> Option<PathBuf> {
@@ -207,11 +222,13 @@ fn non_blank(path: &Option<PathBuf>) -> Option<PathBuf> {
 }
 
 fn default_download_dir() -> PathBuf {
-    let home = std::env::var_os("USERPROFILE")
-        .or_else(|| std::env::var_os("HOME"))
-        .map(PathBuf::from)
-        .unwrap_or_default();
-    home.join("Downloads")
+    if let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
+        let path = PathBuf::from(home);
+        if path.is_absolute() {
+            return path.join("Downloads");
+        }
+    }
+    std::env::temp_dir().join("SiphonDownloads")
 }
 
 /// Distinguishes a field sent as `null` (`Some(None)`) from a missing one (`None`),

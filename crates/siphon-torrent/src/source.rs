@@ -129,14 +129,19 @@ async fn fetch(client: &reqwest::Client, url: &Url) -> Result<Bytes, EngineError
     {
         return Err(invalid("arquivo .torrent grande demais"));
     }
-    let bytes = response
-        .bytes()
+    let mut response = response;
+    let mut buf = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
         .await
-        .map_err(|error| EngineError::new(ErrorKind::Network, error.to_string()))?;
-    if bytes.len() as u64 > MAX_TORRENT_FILE_BYTES {
-        return Err(invalid("arquivo .torrent grande demais"));
+        .map_err(|error| EngineError::new(ErrorKind::Network, error.to_string()))?
+    {
+        if (buf.len() as u64).saturating_add(chunk.len() as u64) > MAX_TORRENT_FILE_BYTES {
+            return Err(invalid("arquivo .torrent grande demais"));
+        }
+        buf.extend_from_slice(&chunk);
     }
-    Ok(bytes)
+    Ok(Bytes::from(buf))
 }
 
 fn invalid(message: impl Into<String>) -> EngineError {
