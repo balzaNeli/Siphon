@@ -1,3 +1,4 @@
+import { X } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
 
 interface ModalProps {
@@ -64,7 +65,17 @@ export function Modal({ title, onClose, children }: ModalProps) {
       }}
     >
       <div className="modal-card" ref={cardRef}>
-        <h2 className="modal-card__title">{title}</h2>
+        <div className="modal-card__header">
+          <h2 className="modal-card__title">{title}</h2>
+          <button
+            type="button"
+            className="modal-card__close"
+            aria-label="Fechar diálogo"
+            onClick={onClose}
+          >
+            <X size={14} strokeWidth={1.7} aria-hidden="true" />
+          </button>
+        </div>
         {children}
       </div>
     </div>

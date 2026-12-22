@@ -1,3 +1,12 @@
+import {
+  File as FileIcon,
+  FolderOpen,
+  Pause,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  X,
+} from "lucide-react";
 import { useState } from "react";
 
 import { runAction } from "../../lib/actions";
@@ -6,24 +15,6 @@ import { ipc } from "../../lib/ipc";
 import type { DownloadView } from "../../types";
 import { ConfirmDialog } from "../modals/ConfirmDialog";
 import { Button } from "../ui/Button";
-
-function Icon({ path }: { path: string }) {
-  return (
-    <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
-      <path d={path} fill="currentColor" />
-    </svg>
-  );
-}
-
-const ICONS = {
-  pause: "M4 3h3v10H4zM9 3h3v10H9z",
-  play: "M4 2l9 6-9 6z",
-  cancel: "M3.7 2.3 8 6.6l4.3-4.3 1.4 1.4L9.4 8l4.3 4.3-1.4 1.4L8 9.4l-4.3 4.3-1.4-1.4L6.6 8 2.3 3.7z",
-  refresh: "M8 2a6 6 0 1 0 5.7 8h-2.1A4 4 0 1 1 8 4c1.1 0 2.1.5 2.8 1.2L8 8h6V2l-2.2 2.2A5.9 5.9 0 0 0 8 2z",
-  folder: "M1 3h5l1 2h8v8H1z",
-  file: "M3 1h7l3 3v11H3zm6 1v3h3",
-  restart: "M8 1a7 7 0 1 0 7 7h-2A5 5 0 1 1 8 3c1.4 0 2.7.6 3.6 1.6L8 8h7V1l-2.6 2.6A6.9 6.9 0 0 0 8 1z",
-} as const;
 
 interface DownloadActionsProps {
   download: DownloadView;
@@ -47,48 +38,84 @@ export function DownloadActions({ download, onUpdateUrl }: DownloadActionsProps)
   return (
     <div className="download-actions" onClick={(event) => event.stopPropagation()}>
       {canPause && (
-        <Button variant="icon" aria-label="Pausar" onClick={act("Não foi possível pausar", ipc.pause)}>
-          <Icon path={ICONS.pause} />
+        <Button
+          variant="icon"
+          aria-label="Pausar"
+          title="Pausar"
+          onClick={act("Não foi possível pausar", ipc.pause)}
+        >
+          <Pause size={13} strokeWidth={1.8} aria-hidden="true" />
         </Button>
       )}
       {canResume && (
-        <Button variant="icon" aria-label="Retomar" onClick={act("Não foi possível retomar", ipc.resume)}>
-          <Icon path={ICONS.play} />
+        <Button
+          variant="icon"
+          aria-label="Retomar"
+          title="Retomar"
+          onClick={act("Não foi possível retomar", ipc.resume)}
+        >
+          <Play size={13} strokeWidth={1.8} aria-hidden="true" />
         </Button>
       )}
       {canUpdateUrl && (
         <Button
           variant="secondary"
+          className="download-actions__url"
           aria-label="Atualizar URL"
           onClick={() => onUpdateUrl?.(download.id)}
         >
-          <Icon path={ICONS.refresh} />
+          <RefreshCw size={12} strokeWidth={1.8} aria-hidden="true" />
           Atualizar URL
         </Button>
       )}
       {isFailed && (
         <>
-          <Button variant="icon" aria-label="Tentar novamente" onClick={act("Não foi possível tentar novamente", ipc.retry)}>
-            <Icon path={ICONS.refresh} />
+          <Button
+            variant="icon"
+            aria-label="Tentar novamente"
+            title="Tentar novamente"
+            onClick={act("Não foi possível tentar novamente", ipc.retry)}
+          >
+            <RefreshCw size={13} strokeWidth={1.8} aria-hidden="true" />
           </Button>
-          <Button variant="icon" aria-label="Reiniciar download" onClick={() => setConfirmRestart(true)}>
-            <Icon path={ICONS.restart} />
+          <Button
+            variant="icon"
+            aria-label="Reiniciar download"
+            title="Reiniciar download"
+            onClick={() => setConfirmRestart(true)}
+          >
+            <RotateCcw size={13} strokeWidth={1.8} aria-hidden="true" />
           </Button>
         </>
       )}
       {isDone && (
         <>
-          <Button variant="icon" aria-label="Abrir arquivo" onClick={act("Não foi possível abrir o arquivo", ipc.openFile)}>
-            <Icon path={ICONS.file} />
+          <Button
+            variant="icon"
+            aria-label="Abrir arquivo"
+            title="Abrir arquivo"
+            onClick={act("Não foi possível abrir o arquivo", ipc.openFile)}
+          >
+            <FileIcon size={13} strokeWidth={1.7} aria-hidden="true" />
           </Button>
-          <Button variant="icon" aria-label="Abrir pasta" onClick={act("Não foi possível abrir a pasta", ipc.reveal)}>
-            <Icon path={ICONS.folder} />
+          <Button
+            variant="icon"
+            aria-label="Abrir pasta"
+            title="Abrir pasta"
+            onClick={act("Não foi possível abrir a pasta", ipc.reveal)}
+          >
+            <FolderOpen size={13} strokeWidth={1.7} aria-hidden="true" />
           </Button>
         </>
       )}
       {canCancel && (
-        <Button variant="icon" aria-label="Cancelar" onClick={act("Não foi possível cancelar", ipc.cancel)}>
-          <Icon path={ICONS.cancel} />
+        <Button
+          variant="icon"
+          aria-label="Cancelar"
+          title="Cancelar"
+          onClick={act("Não foi possível cancelar", ipc.cancel)}
+        >
+          <X size={13} strokeWidth={1.8} aria-hidden="true" />
         </Button>
       )}
       {confirmRestart && (

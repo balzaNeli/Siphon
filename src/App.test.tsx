@@ -31,6 +31,33 @@ it("renders the four shell regions", async () => {
   await waitFor(() => expect(mocks.listDownloads).toHaveBeenCalled());
 });
 
+it("renders window controls only once inside the toolbar and keeps the empty state inside queue-canvas", async () => {
+  render(<App />);
+  const titleBars = screen.getAllByTestId("title-bar");
+  expect(titleBars).toHaveLength(1);
+  expect(screen.getByTestId("toolbar")).toContainElement(titleBars[0]!);
+  expect(screen.getAllByRole("button", { name: "Minimizar" })).toHaveLength(1);
+  expect(screen.getAllByRole("button", { name: "Maximizar" })).toHaveLength(1);
+  expect(screen.getAllByRole("button", { name: "Fechar" })).toHaveLength(1);
+
+  const canvas = screen.getByTestId("queue-canvas");
+  expect(canvas).toContainElement(screen.getByText("Cole um link, importe uma lista ou solte arquivos na janela."));
+  expect(screen.getByTestId("sidebar")).not.toContainElement(
+    screen.getByText("Cole um link, importe uma lista ou solte arquivos na janela."),
+  );
+  await waitFor(() => expect(mocks.listDownloads).toHaveBeenCalled());
+});
+
+it("keeps overlays and notifications outside the app-shell grid so no implicit bottom row is created", async () => {
+  const { container } = render(<App />);
+  const shell = container.querySelector(".app-shell");
+  expect(shell).not.toBeNull();
+  expect(shell!.children).toHaveLength(2);
+  expect(shell!.children[0]).toBe(screen.getByTestId("sidebar"));
+  expect(shell!.children[1]).toHaveClass("app-main");
+  await waitFor(() => expect(mocks.listDownloads).toHaveBeenCalled());
+});
+
 it("suppresses the webview context menu", () => {
   render(<App />);
   const notCancelled = fireEvent.contextMenu(window);

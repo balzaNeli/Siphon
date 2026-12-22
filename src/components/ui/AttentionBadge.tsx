@@ -12,14 +12,14 @@ interface AttentionStyle {
 const ATTENTION: Partial<Record<DownloadState, AttentionStyle>> = {
   verifying: {
     label: "Verifying SHA-256",
-    color: "#10b981",
-    shine: "#d1fae5",
+    color: "#a684ff",
+    shine: "#ddd6fe",
     tone: "success",
   },
   awaitingUrl: {
     label: "Awaiting URL",
-    color: "#f59e0b",
-    shine: "#fde68a",
+    color: "#fdc700",
+    shine: "#fef08a",
     tone: "warning",
   },
 };

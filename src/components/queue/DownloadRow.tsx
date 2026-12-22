@@ -10,39 +10,17 @@ import {
 } from "../../lib/format";
 import { PROTOCOL_BADGES } from "../../lib/sources";
 import { useDownloadsStore } from "../../stores/downloads";
-import type { ChunkView, DownloadState, DownloadView } from "../../types";
+import type { ChunkView, DownloadView } from "../../types";
 import { ChunkMap } from "./ChunkMap";
+import {
+  categoryLabel,
+  extensionBadge,
+  formatAddedAt,
+  STATE_LABELS,
+  STATE_TONES,
+} from "./download-display";
 import { DownloadActions } from "./DownloadActions";
 import { DownloadContextMenu } from "./DownloadContextMenu";
-
-const STATE_LABELS: Record<DownloadState, string> = {
-  queued: "Na fila",
-  probing: "Sondando",
-  downloading: "Baixando",
-  paused: "Pausado",
-  retrying: "Tentando",
-  awaitingUrl: "Aguardando URL",
-  verifying: "Verificando",
-  completed: "Concluído",
-  failed: "Falhou",
-  cancelled: "Cancelado",
-};
-
-const STATE_TONES: Record<
-  DownloadState,
-  "muted" | "info" | "success" | "warning" | "danger"
-> = {
-  queued: "muted",
-  probing: "info",
-  downloading: "info",
-  paused: "warning",
-  retrying: "warning",
-  awaitingUrl: "warning",
-  verifying: "info",
-  completed: "success",
-  failed: "danger",
-  cancelled: "muted",
-};
 
 const EMPTY_CHUNKS: ChunkView[] = [];
 
@@ -70,8 +48,28 @@ export function DownloadRow({
   // Dense rows do not show the map, so they do not need to poll chunks either.
   useChunks(download.id, download.state, isHttp && !compact);
 
+  const tone = STATE_TONES[download.state];
   const percent = progressPercent(download.downloadedBytes, download.totalBytes);
+  const isCompleted = download.state === "completed";
+  const isDownloading = download.state === "downloading";
   const handleClick = onClick ?? (() => select(download.id));
+  const statusText =
+    download.state === "failed" && download.errorMessage
+      ? download.errorMessage
+      : STATE_LABELS[download.state];
+  const progressText = isCompleted
+    ? formatBytes(download.totalBytes ?? download.downloadedBytes)
+    : `${formatBytes(download.downloadedBytes)} / ${
+        download.totalBytes ? formatBytes(download.totalBytes) : "?"
+      }`;
+
+  const extClass = [
+    "ext-badge",
+    isDownloading ? "ext-badge--active" : "",
+    download.state === "verifying" ? "ext-badge--verifying" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   const row = compact ? (
     <article
@@ -80,10 +78,7 @@ export function DownloadRow({
       aria-selected={selected}
       onClick={handleClick}
     >
-      <span
-        className={`state-dot state-dot--${STATE_TONES[download.state]}`}
-        aria-hidden="true"
-      />
+      <span className={`state-dot state-dot--${tone}`} aria-hidden="true" />
       <span className="download-row__filename" title={download.filename}>
         {download.filename}
       </span>
@@ -94,7 +89,7 @@ export function DownloadRow({
         {formatPercent(download.downloadedBytes, download.totalBytes)}
       </span>
       <span className="download-row__compact-speed telemetry">
-        {formatSpeed(download.speedBps)}
+        {isDownloading ? formatSpeed(download.speedBps) : "—"}
       </span>
       <span className="download-row__compact-state">{STATE_LABELS[download.state]}</span>
       <DownloadActions download={download} onUpdateUrl={onUpdateUrl} />
@@ -106,47 +101,75 @@ export function DownloadRow({
       aria-selected={selected}
       onClick={handleClick}
     >
-      <div className="download-row__main">
-        <div className="download-row__title">
+      <div className="download-row__name-cell">
+        <span className={extClass} aria-hidden="true">
+          {extensionBadge(download)}
+        </span>
+        <div className="download-row__name-stack">
           <span className="download-row__filename" title={download.filename}>
             {download.filename}
           </span>
-          <span className={`protocol-badge protocol-badge--${download.protocol}`}>
-            {PROTOCOL_BADGES[download.protocol]}
+          <span className="download-row__sub">
+            <span className="download-row__sub-text">
+              {download.host} · {categoryLabel(download.category)}
+            </span>
+            <span className={`protocol-badge protocol-badge--${download.protocol}`}>
+              {PROTOCOL_BADGES[download.protocol]}
+            </span>
           </span>
-          <span className={`state-badge state-badge--${STATE_TONES[download.state]}`}>
-            {STATE_LABELS[download.state]}
-          </span>
-        </div>
-        <div className="download-row__meta telemetry">
-          <span>{download.host}</span>
-          <span>
-            {formatBytes(download.downloadedBytes)} /{" "}
-            {download.totalBytes ? formatBytes(download.totalBytes) : "?"}
-          </span>
-          <span>{formatPercent(download.downloadedBytes, download.totalBytes)}</span>
-        </div>
-        {download.errorMessage && (
-          <p className="download-row__error" title={download.errorMessage}>
-            {download.errorMessage}
-          </p>
-        )}
-        <div className="download-row__bars">
-          <div className="progress-track" aria-hidden="true">
-            <div className="progress-fill" style={{ width: `${percent}%` }} />
-          </div>
-          {isHttp && <ChunkMap chunks={chunks} className="chunk-map--row" />}
         </div>
       </div>
-      <div className="download-row__stats telemetry">
-        <span className="download-row__speed">{formatSpeed(download.speedBps)}</span>
-        <span className="download-row__eta">
-          {download.etaSeconds != null ? formatEta(download.etaSeconds) : "—"}
-        </span>
-        <span className="download-row__connections">
-          {download.activeConnections} conn
-        </span>
+
+      <span className="download-row__cell download-row__cell--right telemetry">
+        {download.totalBytes ? formatBytes(download.totalBytes) : "—"}
+      </span>
+
+      <span
+        className={`download-row__status download-row__status--${tone}`}
+        title={download.errorMessage ?? STATE_LABELS[download.state]}
+      >
+        <span className={`state-dot state-dot--${tone}`} aria-hidden="true" />
+        <span className="download-row__status-label">{statusText}</span>
+      </span>
+
+      <div className="download-row__progress">
+        <div className="download-row__progress-meta telemetry">
+          <span
+            className={`download-row__pct${isCompleted ? " download-row__pct--done" : ""}`}
+          >
+            {formatPercent(download.downloadedBytes, download.totalBytes)}
+          </span>
+          <span className="download-row__bytes">{progressText}</span>
+        </div>
+        <div className="progress-track" aria-hidden="true">
+          <div
+            className={`progress-fill progress-fill--${tone}`}
+            style={{ width: `${percent}%` }}
+          />
+        </div>
+        {isHttp && <ChunkMap chunks={chunks} className="chunk-map--row" />}
       </div>
+
+      <span
+        className={`download-row__cell download-row__cell--right telemetry ${
+          isDownloading ? "download-row__cell--speed-active" : "download-row__cell--muted"
+        }`}
+      >
+        {isDownloading ? formatSpeed(download.speedBps) : "—"}
+      </span>
+
+      <span
+        className={`download-row__cell download-row__cell--right telemetry col-eta${
+          download.etaSeconds == null ? " download-row__cell--muted" : ""
+        }`}
+      >
+        {download.etaSeconds != null ? formatEta(download.etaSeconds) : "—"}
+      </span>
+
+      <span className="download-row__cell download-row__cell--right download-row__cell--added telemetry col-added">
+        {formatAddedAt(download.createdAt)}
+      </span>
+
       <DownloadActions download={download} onUpdateUrl={onUpdateUrl} />
     </article>
   );

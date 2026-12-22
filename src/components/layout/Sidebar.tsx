@@ -1,35 +1,37 @@
+import { Settings } from "lucide-react";
 import { useMemo } from "react";
 
+import siphonSymbol from "../../../icons/siphon_symbol.png";
 import { ACTIVE_STATES } from "../../lib/download-state";
 import { useDownloadsStore } from "../../stores/downloads";
 import type { CategoryFilter, StatusFilter } from "../../types";
-import { Icon, type IconName } from "../ui/Icon";
+import { Button } from "../ui/Button";
 import { BandwidthSparkline } from "./BandwidthSparkline";
 
-const statuses: Array<{ id: StatusFilter; label: string; icon: IconName }> = [
-  { id: "all", label: "Todos", icon: "all" },
-  { id: "active", label: "Ativos", icon: "active" },
-  { id: "queued", label: "Na fila", icon: "queued" },
-  { id: "completed", label: "Concluídos", icon: "completed" },
+const STATUSES: Array<{ id: StatusFilter; label: string }> = [
+  { id: "all", label: "Todos" },
+  { id: "active", label: "Ativos" },
+  { id: "queued", label: "Na fila" },
+  { id: "completed", label: "Concluídos" },
 ];
 
-const categories: Array<{
-  id: Exclude<CategoryFilter, null>;
-  label: string;
-  icon: IconName;
-}> = [
-  { id: "archives", label: "Arquivos compactados", icon: "archives" },
-  { id: "media", label: "Mídia", icon: "media" },
-  { id: "software", label: "Software", icon: "software" },
-  { id: "documents", label: "Documentos", icon: "documents" },
-  { id: "torrents", label: "Torrents", icon: "torrents" },
-  { id: "streams", label: "Streams", icon: "streams" },
-  { id: "other", label: "Outros", icon: "other" },
+const CATEGORIES: Array<{ id: Exclude<CategoryFilter, null>; label: string }> = [
+  { id: "archives", label: "Arquivos compactados" },
+  { id: "media", label: "Mídia" },
+  { id: "software", label: "Software" },
+  { id: "documents", label: "Documentos" },
+  { id: "torrents", label: "Torrents" },
+  { id: "streams", label: "Streams" },
+  { id: "other", label: "Outros" },
 ];
 
 interface SidebarCounts {
   status: Record<StatusFilter, number>;
   category: Record<Exclude<CategoryFilter, null>, number>;
+}
+
+interface SidebarProps {
+  onOpenSettings?: () => void;
 }
 
 /** Serialized summary so telemetry ticks that only touch bytes/speed do not re-render Sidebar. */
@@ -45,11 +47,11 @@ function countsSignature(items: ReturnType<typeof useDownloadsStore.getState>["i
     if (download.state === "completed") completed += 1;
     cat[download.category] = (cat[download.category] ?? 0) + 1;
   }
-  const catPart = categories.map((item) => cat[item.id] ?? 0).join(",");
+  const catPart = CATEGORIES.map((item) => cat[item.id] ?? 0).join(",");
   return `${values.length}|${active}|${queued}|${completed}|${catPart}`;
 }
 
-export function Sidebar() {
+export function Sidebar({ onOpenSettings }: SidebarProps) {
   const statusFilter = useDownloadsStore((state) => state.statusFilter);
   const categoryFilter = useDownloadsStore((state) => state.categoryFilter);
   const setStatusFilter = useDownloadsStore((state) => state.setStatusFilter);
@@ -60,7 +62,7 @@ export function Sidebar() {
     const [allStr, activeStr, queuedStr, completedStr, catStr = ""] = signature.split("|");
     const catValues = catStr.split(",").map((part) => Number(part) || 0);
     const category = {} as Record<Exclude<CategoryFilter, null>, number>;
-    categories.forEach((item, index) => {
+    CATEGORIES.forEach((item, index) => {
       category[item.id] = catValues[index] ?? 0;
     });
     return {
@@ -76,9 +78,27 @@ export function Sidebar() {
 
   return (
     <aside className="sidebar" data-testid="sidebar">
-      <nav aria-label="Status">
-        <p className="sidebar__section-title">Status</p>
-        {statuses.map((item) => (
+      <div className="sidebar__brand-row" data-tauri-drag-region>
+        <div className="sidebar__brand" data-tauri-drag-region>
+          <img
+            src={siphonSymbol}
+            alt=""
+            className="sidebar__logo"
+            width={26}
+            height={26}
+            data-tauri-drag-region
+          />
+          <span className="sidebar__wordmark" data-tauri-drag-region>
+            Siphon
+          </span>
+        </div>
+        <span className="sidebar__version telemetry" data-tauri-drag-region>
+          v{__APP_VERSION__}
+        </span>
+      </div>
+
+      <nav className="sidebar__group" aria-label="Status">
+        {STATUSES.map((item) => (
           <button
             key={item.id}
             type="button"
@@ -86,17 +106,20 @@ export function Sidebar() {
             aria-current={statusFilter === item.id ? "page" : undefined}
             onClick={() => setStatusFilter(item.id)}
           >
-            <Icon name={item.icon} />
-            <span className="sidebar__label">{item.label}</span>
+            <span className="sidebar__item-main">
+              <span className="sidebar__dot" aria-hidden="true" />
+              <span className="sidebar__label">{item.label}</span>
+            </span>
             <span className="sidebar__count telemetry" data-testid={`count-${item.id}`}>
               {counts.status[item.id]}
             </span>
           </button>
         ))}
       </nav>
-      <nav aria-label="Categorias">
+
+      <nav className="sidebar__group" aria-label="Categorias">
         <p className="sidebar__section-title">Categorias</p>
-        {categories.map((item) => (
+        {CATEGORIES.map((item) => (
           <button
             key={item.id}
             type="button"
@@ -106,16 +129,36 @@ export function Sidebar() {
               setCategoryFilter(categoryFilter === item.id ? null : item.id)
             }
           >
-            <Icon name={item.icon} />
-            <span className="sidebar__label">{item.label}</span>
+            <span className="sidebar__item-main">
+              <span className="sidebar__dot" aria-hidden="true" />
+              <span className="sidebar__label">{item.label}</span>
+            </span>
             <span className="sidebar__count telemetry">
               {counts.category[item.id]}
             </span>
           </button>
         ))}
       </nav>
-      <div className="sidebar__footer">
-        <BandwidthSparkline />
+
+      <div className="sidebar__spacer" />
+
+      <BandwidthSparkline />
+
+      <div className="sidebar__engine">
+        <span className="sidebar__engine-state">
+          <span className="sidebar__engine-dot" aria-hidden="true" />
+          Motor conectado
+        </span>
+        {onOpenSettings && (
+          <Button
+            variant="icon"
+            aria-label="Abrir configurações"
+            title="Configurações"
+            onClick={onOpenSettings}
+          >
+            <Settings size={14} strokeWidth={1.7} aria-hidden="true" />
+          </Button>
+        )}
       </div>
     </aside>
   );

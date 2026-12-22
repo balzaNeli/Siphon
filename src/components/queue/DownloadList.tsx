@@ -9,7 +9,7 @@ import { BatchBar } from "./BatchBar";
 import { DownloadRow } from "./DownloadRow";
 import { EmptyState } from "./EmptyState";
 
-const CARD_ROW_HEIGHT = 84;
+const TABLE_ROW_HEIGHT = 56;
 const COMPACT_ROW_HEIGHT = 36;
 
 interface DownloadListProps {
@@ -24,7 +24,7 @@ export function DownloadList({ onAddUrl, onRemoveRequest }: DownloadListProps) {
   const selectedIds = useDownloadsStore((state) => state.selectedIds);
   const compact = useDownloadsStore((state) => state.compact);
   const [updateUrlId, setUpdateUrlId] = useState<string | null>(null);
-  const rowHeight = compact ? COMPACT_ROW_HEIGHT : CARD_ROW_HEIGHT;
+  const rowHeight = compact ? COMPACT_ROW_HEIGHT : TABLE_ROW_HEIGHT;
 
   const virtualizer = useVirtualizer({
     count: downloads.length,
@@ -57,6 +57,18 @@ export function DownloadList({ onAddUrl, onRemoveRequest }: DownloadListProps) {
 
   return (
     <>
+      {!compact && (
+        <div className="table-header" role="row" aria-hidden="true">
+          <span>Nome</span>
+          <span className="table-header__right">Tamanho</span>
+          <span>Status</span>
+          <span>Progresso</span>
+          <span className="table-header__right">Velocidade</span>
+          <span className="table-header__right col-eta">Restante</span>
+          <span className="table-header__right col-added">Adicionado</span>
+          <span />
+        </div>
+      )}
       <div
         ref={parentRef}
         className={`download-list${compact ? " download-list--compact" : ""}`}

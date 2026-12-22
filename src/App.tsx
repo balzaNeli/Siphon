@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 
 import { CommandPalette } from "./components/CommandPalette";
-import { InspectorDrawer } from "./components/inspector/InspectorDrawer";
 import { DropOverlay } from "./components/DropOverlay";
+import { InspectorDrawer } from "./components/inspector/InspectorDrawer";
+import { ContentHeader } from "./components/layout/ContentHeader";
 import { Sidebar } from "./components/layout/Sidebar";
 import { StatusBar } from "./components/layout/StatusBar";
-import { TitleBar } from "./components/layout/TitleBar";
 import { Toolbar } from "./components/layout/Toolbar";
 import { AddUrlModal } from "./components/modals/AddUrlModal";
 import { ConfirmDialog } from "./components/modals/ConfirmDialog";
@@ -15,8 +15,8 @@ import { SonnerViewport } from "./components/ui/SonnerViewport";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { useTaskbarProgress } from "./hooks/useTaskbarProgress";
 import { reportError, runAction } from "./lib/actions";
-import { isTorrentSource, isYouTubeUrl } from "./lib/sources";
 import { ipc } from "./lib/ipc";
+import { isTorrentSource, isYouTubeUrl } from "./lib/sources";
 import { useDownloadsStore } from "./stores/downloads";
 import { useSettingsStore } from "./stores/settings";
 import { useToastsStore } from "./stores/toasts";
@@ -157,26 +157,31 @@ export function App() {
   };
 
   return (
-    <div className="app-shell">
-      <TitleBar />
-      <Toolbar
-        onAddUrl={(url) => setAddUrl(url ?? "")}
-        onOpenSettings={() => setSettingsOpen(true)}
-      />
-      <div className="app-body">
-        <Sidebar />
-        <main className="queue-canvas" data-testid="queue-canvas">
-          <DownloadList
-            onAddUrl={() => setAddUrl("")}
-            onRemoveRequest={(id) => {
-              setDeleteFile(false);
-              setDeleteId(id);
-            }}
+    <>
+      <div className="app-shell">
+        <Sidebar onOpenSettings={() => setSettingsOpen(true)} />
+        <div className="app-main">
+          <Toolbar
+            onAddUrl={(url) => setAddUrl(url ?? "")}
+            onOpenSettings={() => setSettingsOpen(true)}
+            onOpenCommandPalette={() => setCommandOpen(true)}
           />
-        </main>
-        <InspectorDrawer />
+          <ContentHeader />
+          <div className="app-workspace">
+            <main className="queue-canvas" data-testid="queue-canvas">
+              <DownloadList
+                onAddUrl={() => setAddUrl("")}
+                onRemoveRequest={(id) => {
+                  setDeleteFile(false);
+                  setDeleteId(id);
+                }}
+              />
+            </main>
+            <InspectorDrawer />
+          </div>
+          <StatusBar />
+        </div>
       </div>
-      <StatusBar />
 
       {addUrl !== null && (
         <AddUrlModal open initialUrl={addUrl} onClose={() => setAddUrl(null)} />
@@ -224,6 +229,6 @@ export function App() {
       />
       <SonnerViewport />
       <DropOverlay onSources={enqueueSources} />
-    </div>
+    </>
   );
 }

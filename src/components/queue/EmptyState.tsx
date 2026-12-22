@@ -12,14 +12,14 @@ import SpotlightCard from "../SpotlightCard";
 /** Engine ceiling: parallel connections per file. */
 export const MAX_CONNECTIONS_PER_FILE = 32;
 
-const SPOTLIGHT = "rgba(56, 189, 248, 0.12)";
+const SPOTLIGHT = "rgba(0, 220, 130, 0.12)";
 
 const CARD_STYLE = {
-  "--spotlight-card-surface": "#14161a",
-  "--spotlight-card-border": "#232730",
+  "--spotlight-card-surface": "#111111",
+  "--spotlight-card-border": "#262626",
   "--spotlight-card-shadow": "none",
-  borderRadius: "var(--radius-lg)",
-  padding: "var(--space-lg)",
+  borderRadius: "var(--radius-md)",
+  padding: "18px",
 } as CSSProperties;
 
 interface EmptyStateProps {
@@ -108,7 +108,7 @@ export function EmptyState({ onAddUrl }: EmptyStateProps) {
           onActivate={() => fileInputRef.current?.click()}
         >
           <span className="empty-card__eyebrow">Importar em lote</span>
-          <span className="empty-card__hint">.txt / links</span>
+          <span className="empty-card__hint empty-card__hint--neutral">.txt / links</span>
           <span className="empty-card__description">
             Enfileirar várias URLs de uma vez
           </span>

@@ -1,32 +1,47 @@
 :root {
-  /* Colors */
-  --color-primary: #3b82f6;
-  --color-primary-hover: #2563eb;
-  --color-signal: #38bdf8;
-  --color-success: #10b981;
-  --color-warning: #f59e0b;
-  --color-error: #ef4444;
-  --color-canvas: #0a0b0d;
-  --color-canvas-soft: #101216;
-  --color-surface: #14161a;
-  --color-surface-raised: #1c1f26;
-  --color-surface-overlay: #242832;
-  --color-hairline: #232730;
-  --color-hairline-strong: #323744;
-  --color-ink: #f8fafc;
-  --color-ink-soft: #94a3b8;
-  --color-ink-muted: #64748b;
-  --color-on-primary: #ffffff;
-  --color-torrent: #8b5cf6;
-  --color-stream: #06b6d4;
+  /* Brand & Accent (Nuxt × Prism) */
+  --color-primary: #00dc82;
+  --color-primary-hover: #00c474;
+  --color-primary-soft: #091f16;
+  --color-primary-border: #083e28;
+  --color-primary-bright: #75edae;
+  --color-signal: #00dc82;
+  --color-on-primary: #171717;
+
+  /* Semantic Status */
+  --color-success: #00dc82;
+  --color-warning: #fdc700;
+  --color-error: #ff6467;
+  --color-error-hover: #f05256;
+  --color-verifying: #a684ff;
+  --color-torrent: #00dc82;
+  --color-stream: #a684ff;
+
+  /* Neutral Surfaces */
+  --color-canvas: #0a0a0a;
+  --color-canvas-soft: #0f0f0f;
+  --color-surface: #111111;
+  --color-surface-raised: #171717;
+  --color-surface-overlay: #1a1a1a;
+  --color-hairline: #262626;
+  --color-hairline-subtle: rgba(38, 38, 38, 0.55);
+  --color-hairline-strong: #404040;
+
+  /* Text Hierarchy (--color-ink-muted tuned to #808080 for >= 4.5:1 AA contrast on #111) */
+  --color-ink: #ffffff;
+  --color-ink-high: #e5e5e5;
+  --color-ink-mid: #d4d4d4;
+  --color-ink-soft: #a1a1a1;
+  --color-ink-muted: #808080;
 
   /* Typography */
   --font-family: "Inter Variable", Inter, system-ui, -apple-system, sans-serif;
-  --font-display-size: 28px;
-  --font-title-size: 16px;
-  --font-body-size: 13px;
-  --font-telemetry-size: 12px;
-  --font-micro-size: 11px;
+  --font-display: "Outfit Variable", Outfit, var(--font-family);
+  --font-display-size: 32px;
+  --font-title-size: 20px;
+  --font-body-size: 12.5px;
+  --font-telemetry-size: 11px;
+  --font-micro-size: 10.5px;
 
   /* Radii */
   --radius-xs: 4px;
@@ -42,13 +57,13 @@
   --space-sm: 8px;
   --space-md: 12px;
   --space-lg: 16px;
-  --space-xl: 24px;
-  --space-xxl: 32px;
+  --space-xl: 20px;
+  --space-xxl: 24px;
   --space-section: 48px;
 
   /* Shell */
-  --title-bar-height: 38px;
-  --toolbar-height: 48px;
-  --sidebar-width: 220px;
-  --status-bar-height: 28px;
+  --sidebar-width: 236px;
+  --toolbar-height: 52px;
+  --status-bar-height: 30px;
+  --inspector-width: 328px;
 }

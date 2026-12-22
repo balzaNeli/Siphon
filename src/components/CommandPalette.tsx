@@ -27,7 +27,7 @@ interface CommandPaletteProps {
 
 /**
  * `Ctrl/Cmd+K` palette: every queue-wide action reachable from the keyboard.
- * Styled with the DESIGN.md overlay tokens (surface + hairline-strong).
+ * Styled with the Nuxt × Prism overlay tokens from the Figma Design Refactor.
  */
 export function CommandPalette({
   open,
@@ -104,6 +104,7 @@ export function CommandPalette({
             >
               <ClipboardPaste size={14} aria-hidden="true" />
               Colar URL
+              <kbd className="command-palette__kbd telemetry">Ctrl+V</kbd>
             </Command.Item>
             <Command.Item
               className="command-palette__item"
