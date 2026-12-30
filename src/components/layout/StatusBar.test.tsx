@@ -3,13 +3,11 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, vi } from "vitest";
 
 import { useDownloadsStore } from "../../stores/downloads";
-import { useSettingsStore } from "../../stores/settings";
 import { mockIpc } from "../../test/ipc-mock";
 import { StatusBar } from "./StatusBar";
 
 afterEach(() => {
   vi.restoreAllMocks();
-  useSettingsStore.setState({ settings: null, lastSpeedLimit: null });
 });
 
 it("shows totals from telemetry and toggles the limiter", async () => {

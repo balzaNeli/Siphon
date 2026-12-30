@@ -80,7 +80,7 @@ impl QueueManager {
             self.db.update_download_progress(record.id, 0, now_ms())?;
             let error = EngineError::new(
                 ErrorKind::ResourceChanged,
-                "hash doesn't match the expected value",
+                "O hash não corresponde ao valor esperado",
             );
             self.set_state(record.id, DownloadState::Failed, Some(&error))?;
         }

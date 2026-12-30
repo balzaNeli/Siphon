@@ -57,8 +57,9 @@ impl EngineRouter {
         let page = kind == SourceKind::Auto && protocol == Protocol::Http && is_html(&probe);
         if page && self.available(Protocol::Media) {
             // A page the media engine does not recognize is still downloaded as a file.
-            if let Ok(media) = self.probe_with(Protocol::Media, url).await {
-                return Ok(media);
+            match self.probe_with(Protocol::Media, url).await {
+                Err(error) if error.kind == ErrorKind::UnsupportedUrl => {}
+                result => return result,
             }
         }
         Ok(probe)

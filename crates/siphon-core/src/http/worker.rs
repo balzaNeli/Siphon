@@ -31,7 +31,10 @@ pub(super) struct MultiShared {
 
 impl MultiShared {
     pub(super) fn snapshot(&self) -> Vec<Chunk> {
-        self.scheduler.lock().expect("scheduler").snapshot()
+        self.scheduler
+            .lock()
+            .unwrap_or_else(crate::recover_lock)
+            .snapshot()
     }
 
     pub(super) fn stats(&self) -> EngineStats {
@@ -72,7 +75,7 @@ pub(super) async fn worker(
             .shared
             .scheduler
             .lock()
-            .expect("scheduler")
+            .unwrap_or_else(crate::recover_lock)
             .next(id, Instant::now());
 
         let assignment = match action {
@@ -86,7 +89,7 @@ pub(super) async fn worker(
                     .shared
                     .scheduler
                     .lock()
-                    .expect("scheduler")
+                    .unwrap_or_else(crate::recover_lock)
                     .is_done()
                 {
                     return Ok(());
@@ -111,7 +114,7 @@ pub(super) async fn worker(
             .shared
             .scheduler
             .lock()
-            .expect("scheduler")
+            .unwrap_or_else(crate::recover_lock)
             .finish(id);
         context.shared.notify.notify_waiters();
     }
@@ -298,7 +301,7 @@ async fn flush_progress(
             .shared
             .scheduler
             .lock()
-            .expect("scheduler")
+            .unwrap_or_else(crate::recover_lock)
             .report(worker, *pos, now);
         *last_report = Some(now);
     }

@@ -38,11 +38,11 @@ impl QueueManager {
                 downloaded_bytes,
                 active_connections,
             } => {
-                let total = *total.lock().expect("total poisoned");
+                let total = *total.lock().unwrap_or_else(siphon_core::recover_lock);
                 manager
                     .aggregator
                     .lock()
-                    .expect("aggregator poisoned")
+                    .unwrap_or_else(siphon_core::recover_lock)
                     .update_progress(
                         id,
                         downloaded_bytes,
@@ -54,13 +54,13 @@ impl QueueManager {
             EngineEvent::Uploaded { uploaded_bytes } => manager
                 .aggregator
                 .lock()
-                .expect("aggregator poisoned")
+                .unwrap_or_else(siphon_core::recover_lock)
                 .update_upload(id, uploaded_bytes, Instant::now()),
             EngineEvent::Metadata {
                 total_bytes: Some(bytes),
             } => {
                 // Estimates only grow (a media capture learns its second stream later).
-                let mut known = total.lock().expect("total poisoned");
+                let mut known = total.lock().unwrap_or_else(siphon_core::recover_lock);
                 if known.is_none_or(|current| bytes > current) {
                     *known = Some(bytes);
                     let _ = persist.send(Persist::Size(bytes));

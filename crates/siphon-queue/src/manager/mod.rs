@@ -79,21 +79,21 @@ impl AddOptions {
 
 #[derive(Debug, thiserror::Error)]
 pub enum QueueError {
-    #[error("store: {0}")]
+    #[error("Armazenamento: {0}")]
     Store(#[from] StoreError),
-    #[error("engine: {0}")]
+    #[error("Motor: {0}")]
     Engine(#[from] EngineError),
-    #[error("invalid url: {0}")]
+    #[error("URL inválida: {0}")]
     InvalidUrl(String),
-    #[error("invalid hash: {0}")]
+    #[error("Hash inválido: {0}")]
     InvalidHash(String),
-    #[error("invalid settings: {0}")]
+    #[error("Configurações inválidas: {0}")]
     InvalidSettings(String),
     #[error("{0}")]
     InvalidState(String),
-    #[error("not found")]
+    #[error("Download não encontrado")]
     NotFound,
-    #[error("io: {0}")]
+    #[error("Falha de entrada ou saída: {0}")]
     Io(#[from] std::io::Error),
 }
 
@@ -239,7 +239,12 @@ impl QueueManager {
 
     /// Hands `request` to a download that is running or starting; false if it is not.
     fn request_if_active(&self, id: DownloadId, request: Request) -> bool {
-        match self.active.lock().expect("active poisoned").get_mut(&id) {
+        match self
+            .active
+            .lock()
+            .unwrap_or_else(siphon_core::recover_lock)
+            .get_mut(&id)
+        {
             Some(slot) => {
                 slot.request(request);
                 true
@@ -263,7 +268,7 @@ impl QueueManager {
     fn emit_state(&self, id: DownloadId, state: DownloadState, error: Option<String>) {
         self.aggregator
             .lock()
-            .expect("aggregator poisoned")
+            .unwrap_or_else(siphon_core::recover_lock)
             .set_state(id, state);
         let _ = self
             .events_tx

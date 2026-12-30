@@ -58,7 +58,7 @@ impl SpeedLimiter {
             notified.as_mut().enable();
 
             let outcome = {
-                let mut bucket = self.inner.bucket.lock().expect("speed limiter poisoned");
+                let mut bucket = self.inner.bucket.lock().unwrap_or_else(crate::recover_lock);
                 let Some(limit) = bucket.limit else {
                     return;
                 };
@@ -101,7 +101,7 @@ impl SpeedLimiter {
     pub fn set_limit(&self, limit: Option<u64>) {
         let limit = normalize(limit);
         {
-            let mut bucket = self.inner.bucket.lock().expect("speed limiter poisoned");
+            let mut bucket = self.inner.bucket.lock().unwrap_or_else(crate::recover_lock);
             let was_unlimited = bucket.limit.is_none();
             bucket.limit = limit;
             bucket.last_refill = Instant::now();
@@ -159,4 +159,18 @@ mod tests {
         limiter.set_limit(None);
         waiter.await.unwrap(); // sem avançar o tempo
     }
+}
+
+#[test]
+fn recovers_after_bucket_panic() {
+    let limiter = SpeedLimiter::new(None);
+    let copy = limiter.clone();
+    assert!(std::thread::spawn(move || {
+        let _guard = copy.inner.bucket.lock().unwrap();
+        panic!("simulate interrupted update");
+    })
+    .join()
+    .is_err());
+    limiter.set_limit(Some(512));
+    assert_eq!(limiter.limit(), Some(512));
 }

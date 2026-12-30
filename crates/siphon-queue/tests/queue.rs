@@ -190,6 +190,10 @@ async fn fails_when_expected_hash_mismatches() {
     let record = db.get_download(id).unwrap().unwrap();
     assert_eq!(record.state, DownloadState::Failed);
     assert_eq!(record.hash_status, "mismatch");
+    assert_eq!(
+        record.error_message.as_deref(),
+        Some("O hash não corresponde ao valor esperado")
+    );
     drop(dir);
 }
 
@@ -504,4 +508,33 @@ async fn finished_downloads_keep_their_url() {
         DownloadState::Completed
     );
     drop(dir);
+}
+
+#[tokio::test(start_paused = true)]
+async fn shutdown_leaves_waiting_downloads_queued() {
+    let engine = Arc::new(FakeEngine::new(vec![1; 64 * 1024]));
+    let db = Arc::new(Database::open_in_memory().unwrap());
+    let queue = Arc::new(QueueManager::new(
+        engine,
+        db.clone(),
+        QueueConfig {
+            max_active_downloads: 1,
+            ..config()
+        },
+        Arc::new(SpeedLimiter::new(None)),
+    ));
+    let (_dir, path) = destination();
+    let first = queue
+        .add(url(), AddOptions::new(path.clone()))
+        .await
+        .unwrap();
+    let second = queue.add(url(), AddOptions::new(path)).await.unwrap();
+    queue.start();
+    tokio::task::yield_now().await;
+    assert!(!queue.shutdown(Duration::ZERO).await);
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert!(queue.shutdown(Duration::from_secs(1)).await);
+    let states = [first, second].map(|id| db.get_download(id).unwrap().unwrap().state);
+    assert!(states.contains(&DownloadState::Queued), "{states:?}");
+    assert!(states.contains(&DownloadState::Paused), "{states:?}");
 }

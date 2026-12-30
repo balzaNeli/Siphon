@@ -89,7 +89,7 @@ pub struct Settings {
     pub yt_dlp_path: Option<PathBuf>,
     /// FFmpeg executable; `None` searches the PATH.
     pub ffmpeg_path: Option<PathBuf>,
-    /// Ask the router to forward the BitTorrent listening port via UPnP.
+    /// Ask the router to forward the BitTorrent listening port via UPnP. Applied on next app start.
     pub torrent_port_forwarding: bool,
 }
 

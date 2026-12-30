@@ -91,7 +91,11 @@ pub(crate) async fn run_multi(
         match error {
             None => break,
             Some(error) if error.kind == ErrorKind::AuthExpired => {
-                shared.scheduler.lock().expect("scheduler").requeue_active();
+                shared
+                    .scheduler
+                    .lock()
+                    .unwrap_or_else(crate::recover_lock)
+                    .requeue_active();
                 listener(EngineEvent::Chunks(merge_chunks(
                     &prefix,
                     &shared.snapshot(),
@@ -119,7 +123,11 @@ pub(crate) async fn run_multi(
             }
             Some(error) => {
                 // Persist the latest progress so a retry does not refetch finished bytes.
-                shared.scheduler.lock().expect("scheduler").requeue_active();
+                shared
+                    .scheduler
+                    .lock()
+                    .unwrap_or_else(crate::recover_lock)
+                    .requeue_active();
                 listener(EngineEvent::Chunks(merge_chunks(
                     &prefix,
                     &shared.snapshot(),
@@ -130,7 +138,11 @@ pub(crate) async fn run_multi(
     }
 
     let stats = shared.stats();
-    let done = shared.scheduler.lock().expect("scheduler").is_done();
+    let done = shared
+        .scheduler
+        .lock()
+        .unwrap_or_else(crate::recover_lock)
+        .is_done();
     if done {
         writer.sync_async().await?;
         listener(EngineEvent::Progress {
@@ -146,7 +158,11 @@ pub(crate) async fn run_multi(
         });
     }
 
-    shared.scheduler.lock().expect("scheduler").requeue_active();
+    shared
+        .scheduler
+        .lock()
+        .unwrap_or_else(crate::recover_lock)
+        .requeue_active();
     let chunks = merge_chunks(&prefix, &shared.snapshot());
     let downloaded: u64 = chunks.iter().map(|chunk| chunk.downloaded).sum();
     listener(EngineEvent::Progress {

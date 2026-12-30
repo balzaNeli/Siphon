@@ -42,16 +42,23 @@ impl MediaEngine {
 
     /// Applies tool paths changed in the settings to the next probes and captures.
     pub fn configure(&self, paths: ToolPaths) {
-        *self.paths.write().expect("media paths poisoned") = paths;
+        *self.paths.write().unwrap_or_else(siphon_core::recover_lock) = paths;
     }
 
     pub async fn status(&self) -> ToolStatus {
-        let paths = self.paths.read().expect("media paths poisoned").clone();
+        let paths = self
+            .paths
+            .read()
+            .unwrap_or_else(siphon_core::recover_lock)
+            .clone();
         paths.status().await
     }
 
     fn tools(&self) -> Result<MediaTools, EngineError> {
-        self.paths.read().expect("media paths poisoned").resolve()
+        self.paths
+            .read()
+            .unwrap_or_else(siphon_core::recover_lock)
+            .resolve()
     }
 
     async fn describe(&self, url: &Url) -> Result<MediaInfo, EngineError> {

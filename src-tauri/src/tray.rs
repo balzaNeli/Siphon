@@ -25,8 +25,8 @@ pub fn build_tray(app: &tauri::App) -> tauri::Result<()> {
         .on_menu_event(|app, event| match event.id.as_ref() {
             MENU_SHOW => {
                 if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.show();
-                    let _ = window.set_focus();
+                    crate::events::report_failure("mostrar janela", window.show());
+                    crate::events::report_failure("focar janela", window.set_focus());
                 }
             }
             MENU_PAUSE_ALL => {
@@ -54,7 +54,11 @@ pub fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move {
                     if let Some(state) = app.try_state::<AppState>() {
-                        state.queue.shutdown(SHUTDOWN_TIMEOUT).await;
+                        if !state.queue.shutdown(SHUTDOWN_TIMEOUT).await {
+                            eprintln!("siphon: prazo de encerramento esgotado, progresso pode estar pendente");
+                            app.exit(1);
+                            return;
+                        }
                     }
                     app.exit(0);
                 });
@@ -74,7 +78,7 @@ pub fn hide_on_close(window: &tauri::WebviewWindow) {
     window.on_window_event(move |event| {
         if let tauri::WindowEvent::CloseRequested { api, .. } = event {
             api.prevent_close();
-            let _ = handle.hide();
+            crate::events::report_failure("ocultar janela", handle.hide());
         }
     });
 }

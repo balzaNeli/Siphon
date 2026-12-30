@@ -53,10 +53,14 @@ impl ProgressTracker {
     pub fn record(&mut self, line: &ProgressLine) {
         if line.downloaded < self.current {
             // A new stream started without a `finished` line for the previous one.
-            self.finished_streams += self.current_total.unwrap_or(self.current).max(self.current);
+            self.finished_streams = self
+                .finished_streams
+                .saturating_add(self.current_total.unwrap_or(self.current).max(self.current));
         }
         if line.finished {
-            self.finished_streams += line.total.unwrap_or(line.downloaded).max(line.downloaded);
+            self.finished_streams = self
+                .finished_streams
+                .saturating_add(line.total.unwrap_or(line.downloaded).max(line.downloaded));
             self.current = 0;
             self.current_total = None;
         } else {
@@ -66,13 +70,13 @@ impl ProgressTracker {
     }
 
     pub fn downloaded(&self) -> u64 {
-        self.finished_streams + self.current
+        self.finished_streams.saturating_add(self.current)
     }
 
     /// Lower bound of the capture's size: streams still to come are unknown.
     pub fn known_total(&self) -> Option<u64> {
         match self.current_total {
-            Some(total) => Some(self.finished_streams + total),
+            Some(total) => self.finished_streams.checked_add(total),
             None if self.finished_streams > 0 => Some(self.finished_streams),
             None => None,
         }
@@ -85,6 +89,17 @@ mod tests {
 
     fn line(text: &str) -> ProgressLine {
         ProgressLine::parse(text).unwrap()
+    }
+
+    #[test]
+    fn oversized_stream_totals_never_wrap() {
+        let mut tracker = ProgressTracker::default();
+        tracker.record(&line("[siphon] finished 18446744073709551615 NA NA"));
+        tracker.record(&line("[siphon] downloading 1 2 NA"));
+        assert_eq!(tracker.known_total(), None);
+        assert_eq!(tracker.downloaded(), u64::MAX);
+        tracker.record(&line("[siphon] finished 2 2 NA"));
+        assert_eq!(tracker.downloaded(), u64::MAX);
     }
 
     #[test]

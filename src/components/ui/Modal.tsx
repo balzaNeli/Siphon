@@ -1,5 +1,6 @@
 import { X } from "lucide-react";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffectEvent, useLayoutEffect, useRef, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 interface ModalProps {
   title: string;
@@ -10,25 +11,37 @@ interface ModalProps {
 const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+const dialogs = new Set<HTMLElement>();
+
+function syncLayers() {
+  const top = Array.from(dialogs).at(-1);
+  document.querySelector(".app-shell")?.toggleAttribute("inert", !!top);
+  dialogs.forEach((card) => card.parentElement?.toggleAttribute("inert", card !== top));
+}
+
 export function Modal({ title, onClose, children }: ModalProps) {
   const cardRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
+  const close = useEffectEvent(onClose);
+  useLayoutEffect(() => {
+    const card = cardRef.current;
+    if (!card) return;
     const previouslyFocused =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const card = cardRef.current;
-    if (card && !card.contains(document.activeElement)) {
-      const first = card.querySelector<HTMLElement>(FOCUSABLE);
-      first?.focus();
-    }
+    dialogs.add(card);
+    syncLayers();
+    const first = card.querySelector<HTMLElement>("[data-initial-focus]") ??
+      card.querySelector<HTMLElement>(FOCUSABLE);
+    first?.focus();
 
     const onKey = (event: KeyboardEvent) => {
+      if (card.closest("[inert]")) return;
       if (event.key === "Escape") {
         event.stopPropagation();
-        onClose();
+        close();
         return;
       }
-      if (event.key === "Tab" && card) {
+      if (event.key === "Tab") {
         const focusable = Array.from(card.querySelectorAll<HTMLElement>(FOCUSABLE));
         if (focusable.length === 0) {
           event.preventDefault();
@@ -36,10 +49,11 @@ export function Modal({ title, onClose, children }: ModalProps) {
         }
         const first = focusable[0]!;
         const last = focusable[focusable.length - 1]!;
-        if (event.shiftKey && document.activeElement === first) {
+        const outside = !card.contains(document.activeElement);
+        if (event.shiftKey && (outside || document.activeElement === first)) {
           event.preventDefault();
           last.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {
+        } else if (!event.shiftKey && (outside || document.activeElement === last)) {
           event.preventDefault();
           first.focus();
         }
@@ -48,23 +62,22 @@ export function Modal({ title, onClose, children }: ModalProps) {
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onKey);
-      previouslyFocused?.focus();
+      dialogs.delete(card);
+      syncLayers();
+      if (!card.closest("[inert]")) previouslyFocused?.focus();
     };
-  }, [onClose]);
+  }, []);
 
-  return (
+  return createPortal(
     <div
       className="modal-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) {
           onClose();
         }
       }}
     >
-      <div className="modal-card" ref={cardRef}>
+      <div className="modal-card" ref={cardRef} role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-card__header">
           <h2 className="modal-card__title">{title}</h2>
           <button
@@ -78,6 +91,7 @@ export function Modal({ title, onClose, children }: ModalProps) {
         </div>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

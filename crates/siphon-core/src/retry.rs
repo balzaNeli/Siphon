@@ -17,6 +17,8 @@ pub enum ErrorKind {
     Storage,
     /// No available engine can download this source, or a required tool is missing.
     Unsupported,
+    /// The media extractor explicitly declined this URL. HTTP may still serve the page.
+    UnsupportedUrl,
     Cancelled,
 }
 

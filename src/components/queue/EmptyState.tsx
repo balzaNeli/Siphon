@@ -2,9 +2,7 @@ import { useRef } from "react";
 import type { CSSProperties, KeyboardEvent, ReactNode } from "react";
 
 import { useDocumentVisible } from "../../hooks/useDocumentVisible";
-import { reportError, runAction } from "../../lib/actions";
-import { parseSources } from "../../lib/drop";
-import { useDownloadsStore } from "../../stores/downloads";
+import { readSourceList } from "../../lib/drop";
 import BlurText from "../BlurText";
 import CountUp from "../CountUp";
 import SpotlightCard from "../SpotlightCard";
@@ -24,6 +22,7 @@ const CARD_STYLE = {
 
 interface EmptyStateProps {
   onAddUrl?: () => void;
+  onSources?: (sources: string[]) => void;
 }
 
 interface CardActionProps {
@@ -56,31 +55,9 @@ function CardAction({ label, onActivate, children }: CardActionProps) {
   );
 }
 
-export function EmptyState({ onAddUrl }: EmptyStateProps) {
+export function EmptyState({ onAddUrl, onSources }: EmptyStateProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const visible = useDocumentVisible();
-
-  const importBatch = async (files: FileList | null) => {
-    const file = files?.[0];
-    if (!file) {
-      return;
-    }
-    const text = await file.text().catch((error: unknown) => {
-      reportError("Não foi possível ler o arquivo", error);
-      return "";
-    });
-    for (const source of parseSources(text)) {
-      const added = await runAction("Falha ao importar", () =>
-        useDownloadsStore.getState().addDownload(source),
-      );
-      if (!added) {
-        break;
-      }
-    }
-    if (fileInputRef.current) {
-      fileInputRef.current.value = "";
-    }
-  };
 
   return (
     <div className="empty-state empty-state--interactive">
@@ -144,7 +121,11 @@ export function EmptyState({ onAddUrl }: EmptyStateProps) {
         accept=".txt,text/plain"
         aria-hidden="true"
         tabIndex={-1}
-        onChange={(event) => void importBatch(event.target.files)}
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (file && onSources) void readSourceList(file).then(onSources);
+        }}
       />
     </div>
   );

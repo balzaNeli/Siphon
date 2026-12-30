@@ -2,13 +2,11 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, vi } from "vitest";
 
-import { useSettingsStore } from "../../stores/settings";
 import { mockIpc } from "../../test/ipc-mock";
 import { SettingsModal } from "./SettingsModal";
 
 afterEach(() => {
   vi.restoreAllMocks();
-  useSettingsStore.setState({ settings: null, lastSpeedLimit: null });
 });
 
 it("shows which media tools were found", async () => {

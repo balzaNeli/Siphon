@@ -12,7 +12,7 @@ const setHidden = (hidden: boolean) => {
 };
 
 afterEach(() => {
-  setHidden(false);
+  Reflect.deleteProperty(document, "hidden");
 });
 
 it("tracks whether the document is visible", () => {

@@ -1,6 +1,43 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { collectDropSources, parseSources } from "./drop";
+import { useToastsStore } from "../stores/toasts";
+import { collectDropSources, parseSources, sourcesFromPaths } from "./drop";
+import { ipc } from "./ipc";
+
+afterEach(() => { vi.restoreAllMocks(); });
+
+it("preserves native paths and valid links after a list fails", async () => {
+  vi.spyOn(ipc, "readTextFile")
+    .mockRejectedValueOnce(new Error("erro"))
+    .mockResolvedValueOnce("https://example.org/arquivo");
+  expect(await sourcesFromPaths(["/a.torrent", "/b.txt", "/c.txt"])).toEqual([
+    "/a.torrent", "https://example.org/arquivo",
+  ]);
+  expect(useToastsStore.getState().toasts[0]?.title).toContain("b.txt");
+});
+
+function dropFiles(...files: File[]) {
+  return collectDropSources({ getData: () => "", files: files as unknown as FileList });
+}
+
+it("preserves valid DOM files after read errors and rejects oversized files before reading", async () => {
+  const failed = new File([], "erro.txt");
+  vi.spyOn(failed, "text").mockRejectedValue(new Error("erro"));
+  const large = new File([], "grande.txt");
+  Object.defineProperty(large, "size", { value: 8 * 1024 * 1024 + 1 });
+  const read = vi.spyOn(large, "text");
+  expect(await dropFiles(failed, large, new File(["https://a.com/f"], "ok.txt")))
+    .toEqual(["https://a.com/f"]);
+  expect(read).not.toHaveBeenCalled();
+  expect(useToastsStore.getState().toasts.map((t) => t.title)).toEqual([
+    expect.stringContaining("erro.txt"), expect.stringContaining("grande.txt"),
+  ]);
+});
+
+it("imports a valid list larger than the JS function argument limit", async () => {
+  const text = Array.from({ length: 160000 }, (_, i) => "https://a.com/" + i).join("\n");
+  expect(await dropFiles(new File([text], "links.txt"))).toHaveLength(160000);
+});
 
 describe("parseSources", () => {
   it("keeps valid links and ignores blanks, comments and junk", () => {

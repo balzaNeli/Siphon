@@ -46,7 +46,7 @@ impl QueueManager {
             let batch = self
                 .aggregator
                 .lock()
-                .expect("aggregator poisoned")
+                .unwrap_or_else(siphon_core::recover_lock)
                 .snapshot(Instant::now());
             let _ = self.telemetry_tx.send(batch);
         }
@@ -67,7 +67,7 @@ impl QueueManager {
             let running: HashSet<DownloadId> = self
                 .active
                 .lock()
-                .expect("active poisoned")
+                .unwrap_or_else(siphon_core::recover_lock)
                 .keys()
                 .copied()
                 .collect();
@@ -81,15 +81,19 @@ impl QueueManager {
                 break;
             };
             // The slot exists before the task does, so commands sent from now on are kept.
-            self.active
-                .lock()
-                .expect("active poisoned")
-                .insert(record.id, ActiveSlot::default());
+            {
+                let mut active = self.active.lock().unwrap_or_else(siphon_core::recover_lock);
+                // A permit may have been acquired just before shutdown closed dispatch.
+                if self.permits.is_closed() {
+                    break;
+                }
+                active.insert(record.id, ActiveSlot::default());
+            }
             if let Err(error) = self.set_state(record.id, DownloadState::Probing, None) {
                 report("starting download", error);
                 self.active
                     .lock()
-                    .expect("active poisoned")
+                    .unwrap_or_else(siphon_core::recover_lock)
                     .remove(&record.id);
                 break;
             }
@@ -106,7 +110,10 @@ impl QueueManager {
             };
             self.fail(id, &engine_error);
         }
-        self.active.lock().expect("active poisoned").remove(&id);
+        self.active
+            .lock()
+            .unwrap_or_else(siphon_core::recover_lock)
+            .remove(&id);
         self.dispatch.notify_one();
     }
 
@@ -164,7 +171,12 @@ impl QueueManager {
                 return self.handle_engine_error(id, error);
             }
         };
-        if let Some(slot) = self.active.lock().expect("active poisoned").get_mut(&id) {
+        if let Some(slot) = self
+            .active
+            .lock()
+            .unwrap_or_else(siphon_core::recover_lock)
+            .get_mut(&id)
+        {
             slot.attach(handle.control());
         }
 
@@ -189,7 +201,12 @@ impl QueueManager {
         mut task: DownloadTask,
         listener: ProgressListener,
     ) -> Result<Started, EngineError> {
-        let wake = match self.active.lock().expect("active poisoned").get(&id) {
+        let wake = match self
+            .active
+            .lock()
+            .unwrap_or_else(siphon_core::recover_lock)
+            .get(&id)
+        {
             Some(slot) => slot.wake(),
             None => {
                 return Err(EngineError::new(
@@ -304,7 +321,7 @@ impl QueueManager {
     pub(super) fn pending_request(&self, id: DownloadId) -> Option<Request> {
         self.active
             .lock()
-            .expect("active poisoned")
+            .unwrap_or_else(siphon_core::recover_lock)
             .get(&id)
             .and_then(ActiveSlot::pending)
     }

@@ -1,5 +1,4 @@
-use std::collections::HashSet;
-use std::path::PathBuf;
+use crate::drops::DropGrants;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
@@ -16,5 +15,5 @@ pub struct AppState {
     pub media: Arc<MediaEngine>,
     /// Canonical paths of `.txt` files dropped onto the window via the OS drag-drop event.
     /// Consumed once by `read_text_file` so the webview cannot read arbitrary files.
-    pub allowed_drop_paths: Mutex<HashSet<PathBuf>>,
+    pub allowed_drop_paths: Mutex<DropGrants>,
 }

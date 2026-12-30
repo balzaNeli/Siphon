@@ -12,7 +12,7 @@ import {
 import { useRef } from "react";
 
 import { clearFinishedDownloads, runAction } from "../lib/actions";
-import { parseSources } from "../lib/drop";
+import { readSourceList } from "../lib/drop";
 import { ipc } from "../lib/ipc";
 import { PROTOCOL_NAMES } from "../lib/sources";
 import { useDownloadsStore } from "../stores/downloads";
@@ -71,8 +71,7 @@ export function CommandPalette({
           if (!file) {
             return;
           }
-          void file.text().then((text) => {
-            const sources = parseSources(text);
+          void readSourceList(file).then((sources) => {
             if (sources.length > 0) {
               onSources(sources);
             }

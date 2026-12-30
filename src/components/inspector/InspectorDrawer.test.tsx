@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, vi } from "vitest";
 
@@ -65,23 +65,24 @@ it("loads chunks when a download is selected", async () => {
 
   expect(screen.getByText("file.zip")).toBeInTheDocument();
   expect(screen.getByText("C:/Downloads")).toBeInTheDocument();
-  expect(screen.getByText(/sha256/i)).toBeInTheDocument();
-  expect(await screen.findByTestId("chunk-detail")).toBeInTheDocument();
+  expect(screen.getByText("SHA-256 · —")).toBeInTheDocument();
+  expect(await screen.findByTestId("chunk-detail")).toHaveTextContent("Ativo");
   await waitFor(() => expect(mocks.chunks).toHaveBeenCalledWith("d1"));
 });
 
-it("shows the failure reason and hides actions that cannot work", () => {
+it("shows the failure reason and hides actions that cannot work", async () => {
   mockIpc();
   useDownloadsStore.setState({
     items: {
-      d1: downloadFixture({ state: "failed", errorMessage: "hash doesn't match the expected value" }),
+      d1: downloadFixture({ state: "failed", errorMessage: "Checksum divergente", totalBytes: 0 }),
     },
     order: ["d1"],
     selectedId: "d1",
     chunksById: {},
   });
-  render(<InspectorDrawer />);
-  expect(screen.getByText("hash doesn't match the expected value")).toBeInTheDocument();
+  await act(async () => { render(<InspectorDrawer />); });
+  expect(screen.getByText("Checksum divergente")).toBeInTheDocument();
+  expect(screen.getByText("0 B")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Abrir arquivo" })).not.toBeInTheDocument();
 });
 
@@ -102,7 +103,7 @@ it("hides http-only details for a torrent", () => {
   expect(screen.getByText("BitTorrent")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Atualizar URL" })).not.toBeInTheDocument();
   expect(screen.queryByText("Checksum")).not.toBeInTheDocument();
-  expect(screen.queryByText("Chunks")).not.toBeInTheDocument();
+  expect(screen.queryByText("Blocos")).not.toBeInTheDocument();
 });
 
 it("copies the url and the checksum with visible feedback", async () => {
@@ -128,14 +129,25 @@ it("copies the url and the checksum with visible feedback", async () => {
   expect((await screen.findAllByText("Copiado")).length).toBeGreaterThan(0);
 });
 
-it("flags a running hash verification", () => {
+it("flags a running hash verification", async () => {
   mockIpc();
   useDownloadsStore.setState({
-    items: { d1: downloadFixture({ state: "verifying" }) },
+    items: { d1: downloadFixture({ state: "verifying", hashAlgo: "md5" }) },
     order: ["d1"],
     selectedId: "d1",
     chunksById: {},
   });
+  await act(async () => { render(<InspectorDrawer />); });
+  expect(screen.getByText("Verificando MD5")).toBeInTheDocument();
+});
+
+it("reports unavailable blocks and a mismatched checksum on a stopped download", async () => {
+  mockIpc().chunks.mockRejectedValue(new Error("offline"));
+  useDownloadsStore.setState({
+    items: { d1: downloadFixture({ state: "failed", hashStatus: "mismatch" }) },
+    selectedId: "d1",
+  });
   render(<InspectorDrawer />);
-  expect(screen.getByText("Verifying SHA-256")).toBeInTheDocument();
+  expect(await screen.findByText("Não foi possível carregar os blocos.")).toBeInTheDocument();
+  expect(screen.getByText("SHA-256 · Divergente")).toBeInTheDocument();
 });

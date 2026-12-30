@@ -1,21 +1,8 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 
-import { useDownloadsStore } from "../../stores/downloads";
-import { mockIpc } from "../../test/ipc-mock";
 import { EmptyState } from "./EmptyState";
-
-let mocks: ReturnType<typeof mockIpc>;
-
-beforeEach(() => {
-  mocks = mockIpc();
-  useDownloadsStore.setState({ items: {}, order: [], chunksById: {}, selectedId: null });
-});
-
-afterEach(() => {
-  vi.restoreAllMocks();
-});
 
 it("welcomes with the three interactive cards", () => {
   render(<EmptyState onAddUrl={vi.fn()} />);
@@ -37,8 +24,9 @@ it("opens the add dialog from the paste card", async () => {
   expect(onAddUrl).toHaveBeenCalledTimes(1);
 });
 
-it("enqueues every link of an imported .txt file", async () => {
-  render(<EmptyState onAddUrl={vi.fn()} />);
+it("forwards every valid link of an imported .txt file to the batch queue", async () => {
+  const onSources = vi.fn();
+  render(<EmptyState onAddUrl={vi.fn()} onSources={onSources} />);
   const file = new File(
     ["https://a.com/1.zip\nhttps://a.com/2.zip\nnot a url\n"],
     "links.txt",
@@ -49,7 +37,7 @@ it("enqueues every link of an imported .txt file", async () => {
     target: { files: [file] },
   });
 
-  await waitFor(() => expect(mocks.addDownload).toHaveBeenCalledTimes(2));
-  expect(mocks.addDownload).toHaveBeenNthCalledWith(1, "https://a.com/1.zip");
-  expect(mocks.addDownload).toHaveBeenNthCalledWith(2, "https://a.com/2.zip");
+  await waitFor(() => expect(onSources).toHaveBeenCalledWith([
+    "https://a.com/1.zip", "https://a.com/2.zip",
+  ]));
 });

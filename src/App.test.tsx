@@ -58,19 +58,32 @@ it("keeps overlays and notifications outside the app-shell grid so no implicit b
   await waitFor(() => expect(mocks.listDownloads).toHaveBeenCalled());
 });
 
-it("suppresses the webview context menu", () => {
+it("keeps the webview context menu available on text", async () => {
+  await act(async () => { render(<App />); });
+  expect(fireEvent.contextMenu(screen.getByText("Siphon"))).toBe(true);
+});
+
+it("unsubscribes exactly once when IPC registration finishes after unmount", async () => {
+  const unsubscribe = vi.fn();
+  mocks.onResync.mockResolvedValue(unsubscribe);
+  const { unmount } = render(<App />);
+  unmount();
+  await waitFor(() => expect(unsubscribe).toHaveBeenCalledTimes(1));
+});
+
+it("reports a failed event subscription", async () => {
+  mocks.onResync.mockRejectedValue(new Error("Falha no canal"));
   render(<App />);
-  const notCancelled = fireEvent.contextMenu(window);
-  expect(notCancelled).toBe(false);
+  expect(await screen.findByText("Falha no canal")).toBeInTheDocument();
 });
 
 it("offers to open the folder when a download completes", async () => {
   render(<App />);
   await waitFor(() => expect(mocks.onStateChange).toHaveBeenCalled());
-  useDownloadsStore.setState({
+  act(() => useDownloadsStore.setState({
     items: { d1: downloadFixture({ id: "d1", filename: "movie.mp4" }) },
     order: ["d1"],
-  });
+  }));
   const callback = mocks.onStateChange.mock.calls[0]?.[0];
   act(() => callback?.({ id: "d1", state: "completed", error: null }));
 

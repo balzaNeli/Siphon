@@ -1,8 +1,17 @@
 import "@testing-library/jest-dom/vitest";
+import { cleanup } from "@testing-library/react";
 import { toast } from "sonner";
-import { beforeEach } from "vitest";
+import { afterEach, beforeEach } from "vitest";
 
+import { useDownloadsStore } from "../stores/downloads";
+import { useSettingsStore } from "../stores/settings";
 import { useToastsStore } from "../stores/toasts";
+
+afterEach(() => {
+  cleanup();
+  useDownloadsStore.setState(useDownloadsStore.getInitialState(), true);
+  useSettingsStore.setState(useSettingsStore.getInitialState(), true);
+});
 
 // Sonner keeps its toast state in a module-level store: reset it between tests
 // so a toast from one test never renders inside the next one.

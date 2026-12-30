@@ -19,21 +19,25 @@ use uuid::Uuid;
 struct StubEngine {
     protocol: Protocol,
     content_type: Option<&'static str>,
-    fails: bool,
+    failure: Option<ErrorKind>,
     probes: AtomicU32,
     starts: AtomicU32,
 }
 
 impl StubEngine {
     fn new(protocol: Protocol) -> Arc<Self> {
-        Self::build(protocol, None, false)
+        Self::build(protocol, None, None)
     }
 
-    fn build(protocol: Protocol, content_type: Option<&'static str>, fails: bool) -> Arc<Self> {
+    fn build(
+        protocol: Protocol,
+        content_type: Option<&'static str>,
+        failure: Option<ErrorKind>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             protocol,
             content_type,
-            fails,
+            failure,
             probes: AtomicU32::new(0),
             starts: AtomicU32::new(0),
         })
@@ -53,8 +57,8 @@ impl DownloadEngine for StubEngine {
 
     async fn probe(&self, url: &Url) -> Result<Probe, EngineError> {
         self.probes.fetch_add(1, Ordering::SeqCst);
-        if self.fails {
-            return Err(EngineError::new(ErrorKind::Unsupported, "not a media page"));
+        if let Some(kind) = self.failure {
+            return Err(EngineError::new(kind, "probe failed"));
         }
         Ok(Probe {
             final_url: url.clone(),
@@ -135,7 +139,7 @@ async fn refuses_torrents_without_a_torrent_engine() {
 
 #[tokio::test]
 async fn html_pages_become_media_when_the_media_engine_recognizes_them() {
-    let http = StubEngine::build(Protocol::Http, Some("text/html; charset=utf-8"), false);
+    let http = StubEngine::build(Protocol::Http, Some("text/html; charset=utf-8"), None);
     let media = StubEngine::new(Protocol::Media);
     let router = EngineRouter::new(http).with(Protocol::Media, media.clone());
 
@@ -150,8 +154,8 @@ async fn html_pages_become_media_when_the_media_engine_recognizes_them() {
 
 #[tokio::test]
 async fn html_pages_stay_http_when_the_media_engine_declines() {
-    let http = StubEngine::build(Protocol::Http, Some("text/html"), false);
-    let media = StubEngine::build(Protocol::Media, None, true);
+    let http = StubEngine::build(Protocol::Http, Some("text/html"), None);
+    let media = StubEngine::build(Protocol::Media, None, Some(ErrorKind::UnsupportedUrl));
     let router = EngineRouter::new(http).with(Protocol::Media, media.clone());
 
     let probe = router
@@ -164,8 +168,27 @@ async fn html_pages_stay_http_when_the_media_engine_declines() {
 }
 
 #[tokio::test]
+async fn html_pages_propagate_tool_and_transport_failures() {
+    for kind in [
+        ErrorKind::Unsupported,
+        ErrorKind::Network,
+        ErrorKind::Timeout,
+        ErrorKind::Permission,
+    ] {
+        let http = StubEngine::build(Protocol::Http, Some("application/xhtml+xml"), None);
+        let media = StubEngine::build(Protocol::Media, None, Some(kind));
+        let router = EngineRouter::new(http).with(Protocol::Media, media);
+        let error = router
+            .probe(&url("https://example.com/watch"), SourceKind::Auto)
+            .await
+            .unwrap_err();
+        assert_eq!(error, EngineError::new(kind, "probe failed"));
+    }
+}
+
+#[tokio::test]
 async fn files_never_ask_the_media_engine() {
-    let http = StubEngine::build(Protocol::Http, Some("application/zip"), false);
+    let http = StubEngine::build(Protocol::Http, Some("application/zip"), None);
     let media = StubEngine::new(Protocol::Media);
     let router = EngineRouter::new(http).with(Protocol::Media, media.clone());
 

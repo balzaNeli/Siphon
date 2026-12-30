@@ -2,9 +2,8 @@ import { getCurrentWebview, type DragDropEvent } from "@tauri-apps/api/webview";
 import { useEffect, useRef, useState } from "react";
 
 import { reportError } from "../lib/actions";
-import { collectDropSources, parseSources } from "../lib/drop";
+import { collectDropSources, sourcesFromPaths } from "../lib/drop";
 import { isTauri } from "../lib/env";
-import { ipc } from "../lib/ipc";
 
 interface DropOverlayProps {
   onSources: (sources: string[]) => void;
@@ -17,27 +16,6 @@ function carriesSources(event: DragEvent): boolean {
     types.includes("text/plain") ||
     types.includes("text/uri-list")
   );
-}
-
-const TORRENT = /\.torrent$/i;
-const TEXT_LIST = /\.txt$/i;
-
-/**
- * Turns native drop paths into queue sources. `.torrent` files go to the
- * BitTorrent engine through the normal add command; `.txt` lists are read by the
- * backend (the webview only receives the path, never the file handle).
- */
-async function sourcesFromPaths(paths: string[]): Promise<string[]> {
-  const sources: string[] = [];
-  for (const path of paths) {
-    if (TORRENT.test(path)) {
-      sources.push(path);
-    } else if (TEXT_LIST.test(path)) {
-      const text = await ipc.readTextFile(path);
-      sources.push(...parseSources(text));
-    }
-  }
-  return sources;
 }
 
 /**

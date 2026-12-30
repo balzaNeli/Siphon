@@ -15,7 +15,11 @@ function ToastCard({
   onClose: () => void;
 }) {
   return (
-    <div className={`app-toast app-toast--${data.kind}`} data-testid="app-toast" role="status">
+    <div
+      className={`app-toast app-toast--${data.kind}`}
+      data-testid="app-toast"
+      role={data.kind === "error" ? "alert" : "status"}
+    >
       <div className="app-toast__content">
         <p className="app-toast__title">{data.title}</p>
         {data.message && <p className="app-toast__message">{data.message}</p>}
@@ -46,15 +50,21 @@ function ToastCard({
 export function SonnerViewport() {
   const toasts = useToastsStore((state) => state.toasts);
   const dismiss = useToastsStore((state) => state.dismiss);
-  const live = useRef(new Set<string>());
+  const live = useRef(new Map<string, ToastData>());
 
   // Layout effect: the toast is in the DOM before the caller's `act` returns.
   useLayoutEffect(() => {
     for (const item of toasts) {
-      if (live.current.has(item.id)) {
+      if (live.current.get(item.id) === item) {
         continue;
       }
-      live.current.add(item.id);
+      live.current.set(item.id, item);
+      const forget = () => {
+        if (live.current.get(item.id) === item) {
+          live.current.delete(item.id);
+          dismiss(item.id);
+        }
+      };
       toast.custom(
         (sonnerId) => (
           <ToastCard
@@ -77,14 +87,12 @@ export function SonnerViewport() {
           // The card has its own close button; swipe would need pointer capture
           // that some webviews (and jsdom) do not implement.
           dismissible: false,
-          onDismiss: () => {
-            live.current.delete(item.id);
-            dismiss(item.id);
-          },
+          onDismiss: forget,
+          onAutoClose: forget,
         },
       );
     }
-    for (const id of [...live.current]) {
+    for (const id of live.current.keys()) {
       if (!toasts.some((item) => item.id === id)) {
         live.current.delete(id);
         toast.dismiss(id);

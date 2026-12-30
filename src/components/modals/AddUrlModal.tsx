@@ -139,7 +139,7 @@ export function AddUrlModal({ open, onClose, initialUrl = "" }: AddUrlModalProps
               setUrl(event.target.value);
               setError(null);
             }}
-            autoFocus
+            data-initial-focus
           />
           <Button variant="secondary" onClick={() => void pickTorrent()}>
             Abrir .torrent…

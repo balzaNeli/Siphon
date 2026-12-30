@@ -51,7 +51,7 @@ impl QueueManager {
 
         let id = Uuid::new_v4();
         let now = now_ms();
-        let _naming = self.naming.lock().expect("naming poisoned");
+        let _naming = self.naming.lock().unwrap_or_else(siphon_core::recover_lock);
         let filename = files::reserve_name(&self.db, &options.destination_dir, &raw_name)?;
         let record = DownloadRecord {
             id,

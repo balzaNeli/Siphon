@@ -1,6 +1,6 @@
 //! Commands the user sends to downloads.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use siphon_core::protocol::Protocol;
 use siphon_core::state::DownloadState;
@@ -67,10 +67,9 @@ impl QueueManager {
             record.state,
             DownloadState::Completed | DownloadState::Cancelled
         ) {
-            return Err(QueueError::InvalidState(format!(
-                "a {} download cannot be restarted",
-                record.state
-            )));
+            return Err(QueueError::InvalidState(
+                "Não é possível reiniciar o download no estado atual".into(),
+            ));
         }
         self.reset_and_requeue(&record)
     }
@@ -82,23 +81,22 @@ impl QueueManager {
         let record = self.record(id)?;
         if record.protocol != Protocol::Http {
             return Err(QueueError::InvalidState(
-                "only HTTP downloads can change their url".into(),
+                "Só é possível alterar a URL de downloads HTTP".into(),
             ));
         }
         if matches!(
             record.state,
             DownloadState::Completed | DownloadState::Cancelled
         ) {
-            return Err(QueueError::InvalidState(format!(
-                "the url of a {} download cannot change",
-                record.state
-            )));
+            return Err(QueueError::InvalidState(
+                "Não é possível alterar a URL do download no estado atual".into(),
+            ));
         }
         self.db.update_download_url(id, url.as_str())?;
         let control = self
             .active
             .lock()
-            .expect("active poisoned")
+            .unwrap_or_else(siphon_core::recover_lock)
             .get(&id)
             .map(|slot| slot.control().cloned());
         match control {
@@ -125,7 +123,7 @@ impl QueueManager {
         self.db.delete_download(id)?;
         self.aggregator
             .lock()
-            .expect("aggregator poisoned")
+            .unwrap_or_else(siphon_core::recover_lock)
             .remove(id);
         let removed = RemovedFiles {
             dir: record.dir.clone(),
@@ -196,24 +194,29 @@ impl QueueManager {
         Ok(cleared)
     }
 
-    /// Pauses running downloads and waits (up to `timeout`) for them to save their
-    /// progress, so quitting the app loses nothing.
-    pub async fn shutdown(&self, timeout: Duration) {
-        let ids: Vec<DownloadId> = self
+    /// Stops dispatch permanently. A false result means progress may still be pending.
+    pub async fn shutdown(&self, timeout: Duration) -> bool {
+        self.permits.close();
+        for slot in self
             .active
             .lock()
-            .expect("active poisoned")
-            .keys()
-            .copied()
-            .collect();
-        for id in ids {
-            self.request_if_active(id, Request::Pause);
-        }
-        let deadline = Instant::now() + timeout;
-        while Instant::now() < deadline && !self.active.lock().expect("active poisoned").is_empty()
+            .unwrap_or_else(siphon_core::recover_lock)
+            .values_mut()
         {
-            tokio::time::sleep(SHUTDOWN_POLL).await;
+            slot.request(Request::Pause);
         }
+        tokio::time::timeout(timeout, async {
+            while !self
+                .active
+                .lock()
+                .unwrap_or_else(siphon_core::recover_lock)
+                .is_empty()
+            {
+                tokio::time::sleep(SHUTDOWN_POLL).await;
+            }
+        })
+        .await
+        .is_ok()
     }
 }
 

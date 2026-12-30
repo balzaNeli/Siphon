@@ -1,8 +1,7 @@
-//! The media engine against a simulated yt-dlp (`tests/fixtures/fake-yt-dlp`).
-#![cfg(unix)]
+//! The media engine against a simulated yt-dlp on Windows and Unix.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use siphon_core::engine::{DownloadEngine, EngineEvent, ProgressListener};
@@ -16,7 +15,22 @@ use url::Url;
 use uuid::Uuid;
 
 fn fake() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake-yt-dlp")
+    // Keep the fixture out of the production binaries and under Cargo's target directory.
+    static FIXTURE: OnceLock<PathBuf> = OnceLock::new();
+    FIXTURE
+        .get_or_init(|| {
+            let executable = std::env::current_exe()
+                .unwrap()
+                .with_file_name(format!("fake_yt_dlp{}", std::env::consts::EXE_SUFFIX));
+            let status = std::process::Command::new("rustc")
+                .args(["--edition=2021", "tests/fixtures/fake_yt_dlp.rs", "-o"])
+                .arg(&executable)
+                .status()
+                .unwrap();
+            assert!(status.success(), "could not compile yt-dlp fixture");
+            executable
+        })
+        .clone()
 }
 
 fn engine() -> MediaEngine {
@@ -75,7 +89,7 @@ async fn probe_failures_are_classified() {
     );
     assert_eq!(
         engine.probe(&url("unsupported")).await.unwrap_err().kind,
-        ErrorKind::Unsupported
+        ErrorKind::UnsupportedUrl
     );
     let playlist = engine.probe(&url("playlist")).await.unwrap_err();
     assert!(
@@ -196,8 +210,6 @@ async fn network_failures_can_be_retried() {
 async fn passes_the_speed_limit_and_reports_tool_versions() {
     let out = tempfile::tempdir().unwrap();
     let log = out.path().join("args.log");
-    // The fake reads this variable; tests in this file never set it otherwise.
-    std::env::set_var("FAKE_YTDLP_LOG", &log);
     let engine = MediaEngine::new(ToolPaths {
         yt_dlp: Some(fake()),
         ffmpeg: Some(PathBuf::from("/definitely/not/here/ffmpeg")),
@@ -211,7 +223,6 @@ async fn passes_the_speed_limit_and_reports_tool_versions() {
         .wait()
         .await
         .unwrap();
-    std::env::remove_var("FAKE_YTDLP_LOG");
     let logged = std::fs::read_to_string(&log).unwrap();
     assert!(logged.contains("--limit-rate 250000"), "{logged}");
     assert!(

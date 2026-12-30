@@ -11,13 +11,13 @@ interface AttentionStyle {
 
 const ATTENTION: Partial<Record<DownloadState, AttentionStyle>> = {
   verifying: {
-    label: "Verifying SHA-256",
+    label: "Verificando",
     color: "#a684ff",
     shine: "#ddd6fe",
     tone: "success",
   },
   awaitingUrl: {
-    label: "Awaiting URL",
+    label: "Aguardando URL",
     color: "#fdc700",
     shine: "#fef08a",
     tone: "warning",
@@ -28,7 +28,10 @@ const ATTENTION: Partial<Record<DownloadState, AttentionStyle>> = {
  * Shiny badge for the two states that genuinely need the user's attention.
  * Kept out of the virtualized queue rows and paused while the app is hidden.
  */
-export function AttentionBadge({ state }: { state: DownloadState }) {
+export function AttentionBadge({ state, algorithm = "SHA-256" }: {
+  state: DownloadState;
+  algorithm?: string;
+}) {
   const visible = useDocumentVisible();
   const config = ATTENTION[state];
   if (!config) {
@@ -38,7 +41,7 @@ export function AttentionBadge({ state }: { state: DownloadState }) {
   return (
     <span className={`attention-badge attention-badge--${config.tone}`}>
       <ShinyText
-        text={config.label}
+        text={state === "verifying" ? `${config.label} ${algorithm}` : config.label}
         color={config.color}
         shineColor={config.shine}
         speed={3}

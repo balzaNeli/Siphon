@@ -30,7 +30,7 @@ impl StderrTail {
         match self.last_error() {
             Some(message) => classify(message),
             None => EngineError::new(
-                ErrorKind::Unsupported,
+                ErrorKind::Server,
                 match code {
                     Some(code) => format!("yt-dlp terminou com o código {code}"),
                     None => "yt-dlp foi encerrado".to_string(),
@@ -42,13 +42,17 @@ impl StderrTail {
 
 pub fn classify(message: &str) -> EngineError {
     let lower = message.to_ascii_lowercase();
-    let kind = if lower.contains("http error 404") || lower.contains("404: not found") {
+    let kind = if lower.starts_with("unsupported url:") {
+        ErrorKind::UnsupportedUrl
+    } else if lower.contains("http error 404") || lower.contains("404: not found") {
         ErrorKind::NotFound
     } else if lower.contains("http error 403") || lower.contains("sign in to confirm") {
         ErrorKind::Permission
     } else if lower.contains("no space left") {
         ErrorKind::DiskFull
-    } else if lower.contains("http error 5")
+    } else if lower.contains("http error 408")
+        || lower.contains("http error 429")
+        || lower.contains("http error 5")
         || lower.contains("timed out")
         || lower.contains("connection")
         || lower.contains("temporary failure in name resolution")
@@ -85,9 +89,22 @@ mod tests {
         );
         assert_eq!(
             classify("Unsupported URL: https://x").kind,
-            ErrorKind::Unsupported
+            ErrorKind::UnsupportedUrl
         );
         assert!(classify("Connection reset by peer").is_retryable());
+    }
+
+    #[test]
+    fn retries_timeouts_rate_limits_and_abrupt_exits() {
+        for message in [
+            "HTTP Error 429: Too Many Requests",
+            "HTTP Error 408: Request Timeout",
+        ] {
+            assert!(classify(message).is_retryable(), "{message}");
+        }
+        for code in [None, Some(1)] {
+            assert!(StderrTail::default().into_error(code).is_retryable());
+        }
     }
 
     #[test]

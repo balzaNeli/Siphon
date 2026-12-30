@@ -1512,3 +1512,15 @@ git commit -m "chore: packaging and ci"
 - **Tipos:** `DownloadOutcome`/`EngineEvent` (Task 10) são consumidos como definidos nas Tasks 12–17; `DownloadView`/`ChunkView` (Task 18) são espelhados em `src/types.ts` (Task 20); `TelemetryBatch` nasce na Task 16 e é serializado sem renomeação na Task 18.
 - **Review Focus:** cada linha tem teste na task dona indicada acima.
 - **Proporção:** tarefas pequenas com um ciclo TDD cada; nenhuma task implementa dois subsistemas.
+
+## Manutenção v0.3.1 — AUDITORIA_1
+
+Aplicar a especificação vigente e os critérios de [AUDITORIA_1](security-and-quality/AUDITORIA_1.md). Registrar achados adicionais confirmados no mesmo relatório antes da correção. Para cada passo, reproduzir a falha com teste, corrigir e repetir o teste.
+
+1. Em `src-tauri/src/{lib,commands}.rs`, restringir permissões de leitura por caminho canônico, prazo, quantidade e tamanho. Testar repetição após erro e consumo após sucesso com Cargo.
+2. Em `siphon-core/router` e `siphon-media`, distinguir HTML de falhas, testar classificação e rodar integração com fixture portátil via Cargo.
+3. Nos módulos Rust com mutex, padronizar recuperação e testar acesso após panic. Na fila e shell, verificar encerramento com prazo e registro de erros por testes e Clippy.
+4. Em `App`, `drop`, `DropOverlay` e `CommandPalette`, preservar itens e limitar chamadas. Verificar lotes mistos e falhas parciais no Vitest.
+5. Em `components/ui`, inspetor, hooks, estilos e mensagens Rust, verificar tradução, foco, seleção, alertas e falhas com Vitest e Cargo.
+6. Isolar stores nos testes, conferir dependências e templates sem uso, documentar tokens e reinício. Conferir referências, lockfile, lint e build.
+7. Para cada defeito adicional, registrar arquivo, comportamento e regressão no relatório. Integrar com teste de mutação, suíte npm, build, lint, fmt, Clippy e testes do workspace.

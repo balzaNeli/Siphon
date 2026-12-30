@@ -24,7 +24,7 @@ pub(super) fn normalize_expected_hash(
     };
     if hash.len() != expected_len || !hash.chars().all(|c| c.is_ascii_hexdigit()) {
         return Err(QueueError::InvalidHash(format!(
-            "expected {expected_len} hexadecimal characters for {}",
+            "informe {expected_len} caracteres hexadecimais para {}",
             algo_str(algo)
         )));
     }

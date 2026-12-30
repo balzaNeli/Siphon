@@ -80,6 +80,7 @@ export interface Settings {
   openFolderOnComplete: boolean;
   ytDlpPath: string | null;
   ffmpegPath: string | null;
+  /** Persisted preference. The torrent engine reads it only at startup. */
   torrentPortForwarding: boolean;
 }
 
@@ -93,6 +94,7 @@ export interface SettingsPatch {
   openFolderOnComplete?: boolean;
   ytDlpPath?: string | null;
   ffmpegPath?: string | null;
+  /** Takes effect after restarting the app. */
   torrentPortForwarding?: boolean;
 }
 

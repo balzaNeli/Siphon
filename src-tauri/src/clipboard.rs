@@ -73,7 +73,10 @@ pub fn spawn_clipboard_watcher(app: AppHandle) {
                 continue;
             }
             if let Some(url) = watcher.poll(&text) {
-                let _ = app.emit("clipboard:url", url.to_string());
+                crate::events::report_failure(
+                    "emitir URL copiada",
+                    app.emit("clipboard:url", url.to_string()),
+                );
             }
         }
     });

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { CommandPalette } from "./components/CommandPalette";
 import { DropOverlay } from "./components/DropOverlay";
@@ -16,14 +16,29 @@ import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { useTaskbarProgress } from "./hooks/useTaskbarProgress";
 import { reportError, runAction } from "./lib/actions";
 import { ipc } from "./lib/ipc";
-import { isTorrentSource, isYouTubeUrl } from "./lib/sources";
+import { importBatch } from "./lib/importBatch";
+import { isYouTubeUrl } from "./lib/sources";
 import { useDownloadsStore } from "./stores/downloads";
 import { useSettingsStore } from "./stores/settings";
 import { useToastsStore } from "./stores/toasts";
 
 export function App() {
-  // null: the add dialog is closed; otherwise the URL it opens with.
-  const [addUrl, setAddUrl] = useState<string | null>(null);
+  const [dialogs, setDialogs] = useState({ urls: Array<string>(), index: 0, id: 0 });
+  const addUrl = dialogs.urls[dialogs.index];
+  const batches = useRef(Promise.resolve());
+  const requestAdd = (url = "") => {
+    setDialogs((current) => ({ ...current, urls: current.urls.concat(url) }));
+  };
+  const closeAdd = () => {
+    setDialogs((current) => {
+      // A probe may finish after the user dismissed its dialog.
+      if (current.id !== dialogs.id) return current;
+      const { urls, index, id } = current;
+      return index + 1 < urls.length
+        ? { urls, index: index + 1, id: id + 1 }
+        : { urls: [], index: 0, id: id + 1 };
+    });
+  };
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
@@ -32,13 +47,16 @@ export function App() {
 
   useEffect(() => {
     let cancelled = false;
-    const unlisteners: Array<Promise<() => void>> = [];
+    const unlisteners: Array<() => void> = [];
     const register = (promise: Promise<() => void>) => {
-      unlisteners.push(promise);
       void promise.then((unlisten) => {
         if (cancelled) {
           unlisten();
+        } else {
+          unlisteners.push(unlisten);
         }
+      }).catch((error: unknown) => {
+        if (!cancelled) reportError("Não foi possível receber eventos", error);
       });
     };
     const reload = () => {
@@ -96,7 +114,7 @@ export function App() {
       ipc.onClipboardUrl((url) => {
         // A YouTube video needs a format, so it opens the dialog instead of adding.
         const action = isYouTubeUrl(url)
-          ? { label: "Escolher formato", run: () => setAddUrl(url) }
+          ? { label: "Escolher formato", run: () => requestAdd(url) }
           : {
               label: "Adicionar",
               run: () => {
@@ -116,43 +134,31 @@ export function App() {
     register(ipc.onResync(reload));
     return () => {
       cancelled = true;
-      for (const promise of unlisteners) {
-        void promise.then((unlisten) => unlisten());
-      }
+      for (const unlisten of unlisteners) unlisten();
     };
   }, []);
 
-  useEffect(() => {
-    const suppressContextMenu = (event: MouseEvent) => event.preventDefault();
-    window.addEventListener("contextmenu", suppressContextMenu);
-    return () => window.removeEventListener("contextmenu", suppressContextMenu);
-  }, []);
-
   useKeyboardShortcuts({
-    onAddUrl: () => setAddUrl(""),
+    onAddUrl: requestAdd,
     onDelete: setDeleteId,
     onCommandPalette: () => setCommandOpen(true),
-    enabled: addUrl === null && !deleteId && !settingsOpen && !commandOpen,
+    enabled: addUrl === undefined && !deleteId && !settingsOpen && !commandOpen,
   });
 
   // Dropped links and files go straight to the queue; YouTube still needs a format.
   const enqueueSources = (sources: string[]) => {
+    const videos: string[] = [];
+    const direct: string[] = [];
     for (const source of sources) {
-      if (isYouTubeUrl(source)) {
-        setAddUrl(source);
-        continue;
-      }
-      void runAction("Falha ao adicionar", () =>
-        useDownloadsStore.getState().addDownload(source),
-      ).then((added) => {
-        if (added && isTorrentSource(source)) {
-          useToastsStore.getState().push({
-            kind: "success",
-            title: "Torrent adicionado",
-            message: source,
-          });
-        }
-      });
+      (isYouTubeUrl(source) ? videos : direct).push(source);
+    }
+    if (videos.length) {
+      setDialogs((current) => ({ ...current, urls: current.urls.concat(videos) }));
+    }
+    if (direct.length) {
+      batches.current = batches.current
+        .then(() => importBatch(direct))
+        .catch((error: unknown) => reportError("Falha na importação", error));
     }
   };
 
@@ -162,7 +168,7 @@ export function App() {
         <Sidebar onOpenSettings={() => setSettingsOpen(true)} />
         <div className="app-main">
           <Toolbar
-            onAddUrl={(url) => setAddUrl(url ?? "")}
+            onAddUrl={requestAdd}
             onOpenSettings={() => setSettingsOpen(true)}
             onOpenCommandPalette={() => setCommandOpen(true)}
           />
@@ -170,7 +176,8 @@ export function App() {
           <div className="app-workspace">
             <main className="queue-canvas" data-testid="queue-canvas">
               <DownloadList
-                onAddUrl={() => setAddUrl("")}
+                onSources={enqueueSources}
+                onAddUrl={() => requestAdd()}
                 onRemoveRequest={(id) => {
                   setDeleteFile(false);
                   setDeleteId(id);
@@ -183,8 +190,8 @@ export function App() {
         </div>
       </div>
 
-      {addUrl !== null && (
-        <AddUrlModal open initialUrl={addUrl} onClose={() => setAddUrl(null)} />
+      {addUrl !== undefined && !settingsOpen && !commandOpen && !deleteId && (
+        <AddUrlModal key={dialogs.id} open initialUrl={addUrl} onClose={closeAdd} />
       )}
 
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
@@ -223,7 +230,7 @@ export function App() {
       <CommandPalette
         open={commandOpen}
         onOpenChange={setCommandOpen}
-        onAddUrl={(url) => setAddUrl(url ?? "")}
+        onAddUrl={requestAdd}
         onOpenSettings={() => setSettingsOpen(true)}
         onSources={enqueueSources}
       />

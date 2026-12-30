@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, vi } from "vitest";
 
@@ -40,12 +40,12 @@ it("renders dense rows in compact mode", () => {
   useDownloadsStore.setState({ compact: true });
   render(<DownloadList />);
   expect(screen.getAllByTestId("download-row")[0]).toHaveClass("download-row--compact");
-  useDownloadsStore.setState({ compact: false });
 });
 
 it("opens the row context menu with its quick actions", async () => {
+  mockIpc();
   seedDownloads(1);
-  render(<DownloadList />);
+  await act(async () => { render(<DownloadList />); });
   fireEvent.contextMenu(screen.getByTestId("download-row"));
   expect(await screen.findByText("Copiar URL")).toBeInTheDocument();
   expect(screen.getByText("Abrir pasta do arquivo")).toBeInTheDocument();
@@ -53,18 +53,19 @@ it("opens the row context menu with its quick actions", async () => {
 });
 
 it("adds a row to the batch selection with ctrl+click", async () => {
+  mockIpc();
   seedDownloads(2);
-  render(<DownloadList />);
+  await act(async () => { render(<DownloadList />); });
   const rows = screen.getAllByTestId("download-row");
   fireEvent.click(rows[0] as HTMLElement, { ctrlKey: true });
   expect(useDownloadsStore.getState().selectedIds).toEqual(["d0"]);
   expect(await screen.findByText("1 selecionado")).toBeInTheDocument();
-  useDownloadsStore.getState().clearSelection();
 });
 
-it("renders only the virtualized window for 100 downloads", () => {
+it("renders only the virtualized window for 100 downloads", async () => {
+  mockIpc();
   seedDownloads(100);
-  render(<DownloadList />);
+  await act(async () => { render(<DownloadList />); });
   const rows = screen.getAllByTestId("download-row");
   expect(rows.length).toBeGreaterThan(0);
   expect(rows.length).toBeLessThan(100);
@@ -97,8 +98,9 @@ it("renders the per-connection chunk map of a row", async () => {
 });
 
 it("selects a row on click", async () => {
+  mockIpc();
   seedDownloads(1);
-  render(<DownloadList />);
+  await act(async () => { render(<DownloadList />); });
   await userEvent.click(screen.getByTestId("download-row"));
   expect(useDownloadsStore.getState().selectedId).toBe("d0");
 });

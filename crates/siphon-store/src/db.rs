@@ -61,7 +61,7 @@ impl Database {
         &self,
         f: impl FnOnce(&Connection) -> Result<T, StoreError>,
     ) -> Result<T, StoreError> {
-        let conn = self.conn.lock().expect("database poisoned");
+        let conn = self.conn.lock().unwrap_or_else(siphon_core::recover_lock);
         f(&conn)
     }
 
@@ -69,7 +69,7 @@ impl Database {
         &self,
         f: impl FnOnce(&mut Connection) -> Result<T, StoreError>,
     ) -> Result<T, StoreError> {
-        let mut conn = self.conn.lock().expect("database poisoned");
+        let mut conn = self.conn.lock().unwrap_or_else(siphon_core::recover_lock);
         f(&mut conn)
     }
 }

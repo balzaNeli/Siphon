@@ -15,6 +15,15 @@ import { Button } from "../ui/Button";
 import { CopyButton } from "../ui/CopyButton";
 
 const EMPTY_CHUNKS: ChunkView[] = [];
+const CHUNK_LABELS: Record<ChunkView["status"], string> = {
+  pending: "Pendente",
+  active: "Ativo",
+  done: "Concluído",
+};
+const HASH_LABELS = new Map([
+  ["verified", "Verificado"],
+  ["mismatch", "Divergente"],
+]);
 
 export function InspectorDrawer() {
   const selectedId = useDownloadsStore((state) => state.selectedId);
@@ -29,12 +38,13 @@ export function InspectorDrawer() {
 
   // Chunks, checksums and URL refreshes only exist for HTTP transfers.
   const isHttp = download?.protocol === "http";
-  useChunks(selectedId, download?.state ?? "queued", isHttp);
+  const chunksFailed = useChunks(selectedId, download?.state ?? "queued", isHttp);
 
   if (!selectedId || !download) {
     return null;
   }
   const isCompleted = download.state === "completed";
+  const algorithm = download.hashAlgo === "md5" ? "MD5" : "SHA-256";
   const canUpdateUrl = isHttp && !isCompleted && download.state !== "cancelled";
 
   return (
@@ -45,7 +55,7 @@ export function InspectorDrawer() {
     >
       <header className="inspector__header">
         <h2 className="inspector__title">{download.filename}</h2>
-        <AttentionBadge state={download.state} />
+        <AttentionBadge state={download.state} algorithm={algorithm} />
         <Button
           variant="icon"
           aria-label="Fechar detalhes"
@@ -76,7 +86,7 @@ export function InspectorDrawer() {
         </div>
         <div>
           <dt>Tamanho</dt>
-          <dd>{download.totalBytes ? formatBytes(download.totalBytes) : "?"}</dd>
+          <dd>{download.totalBytes !== null ? formatBytes(download.totalBytes) : "?"}</dd>
         </div>
         <div>
           <dt>Conexões ativas</dt>
@@ -95,7 +105,7 @@ export function InspectorDrawer() {
             <dt>Checksum</dt>
             <dd className="inspector__hash">
               <span className="inspector__value">
-                {download.hashAlgo ?? "sha256"} · {download.computedHash ?? download.hashStatus}
+                {algorithm} · {download.computedHash ?? HASH_LABELS.get(download.hashStatus) ?? "—"}
               </span>
               {download.computedHash && (
                 <CopyButton value={download.computedHash} label="Copiar checksum" />
@@ -121,7 +131,10 @@ export function InspectorDrawer() {
 
       {isHttp && (
         <section className="inspector__section">
-          <h3 className="inspector__section-title">Chunks</h3>
+          <h3 className="inspector__section-title">Blocos</h3>
+          {chunksFailed && (
+            <p className="inspector__error" role="status">Não foi possível carregar os blocos.</p>
+          )}
           <ChunkMap chunks={chunks} />
           <ul className="inspector__chunks">
             {chunks.map((chunk) => (
@@ -135,7 +148,9 @@ export function InspectorDrawer() {
                   {formatBytes(chunk.start)}–{formatBytes(chunk.end)}
                 </span>
                 <span>{formatBytes(chunk.downloaded)}</span>
-                <span className={`chunk-status chunk-status--${chunk.status}`}>{chunk.status}</span>
+                <span className={`chunk-status chunk-status--${chunk.status}`}>
+                  {CHUNK_LABELS[chunk.status]}
+                </span>
               </li>
             ))}
           </ul>

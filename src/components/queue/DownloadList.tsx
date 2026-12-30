@@ -13,11 +13,12 @@ const TABLE_ROW_HEIGHT = 56;
 const COMPACT_ROW_HEIGHT = 36;
 
 interface DownloadListProps {
+  onSources?: (sources: string[]) => void;
   onAddUrl?: () => void;
   onRemoveRequest?: (id: string) => void;
 }
 
-export function DownloadList({ onAddUrl, onRemoveRequest }: DownloadListProps) {
+export function DownloadList({ onAddUrl, onRemoveRequest, onSources }: DownloadListProps) {
   const parentRef = useRef<HTMLDivElement>(null);
   const downloads = useDownloadsStore(useShallow(visibleDownloads));
   const selectedId = useDownloadsStore((state) => state.selectedId);
@@ -52,7 +53,7 @@ export function DownloadList({ onAddUrl, onRemoveRequest }: DownloadListProps) {
   const removeRequest = onRemoveRequest ?? (() => {});
 
   if (downloads.length === 0) {
-    return <EmptyState onAddUrl={onAddUrl} />;
+    return <EmptyState onAddUrl={onAddUrl} onSources={onSources} />;
   }
 
   return (

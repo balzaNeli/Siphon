@@ -20,7 +20,7 @@ fn message(error: impl std::fmt::Display) -> String {
 }
 
 fn parse_id(id: &str) -> CommandResult<Uuid> {
-    Uuid::parse_str(id).map_err(|error| format!("invalid download id: {error}"))
+    Uuid::parse_str(id).map_err(|_| "Identificador de download inválido".to_string())
 }
 
 fn record(state: &AppState, id: &str) -> CommandResult<DownloadRecord> {
@@ -29,7 +29,7 @@ fn record(state: &AppState, id: &str) -> CommandResult<DownloadRecord> {
         .db
         .get_download(id)
         .map_err(message)?
-        .ok_or_else(|| "download not found".to_string())
+        .ok_or_else(|| "Download não encontrado".to_string())
 }
 
 #[tauri::command]
@@ -49,7 +49,7 @@ pub async fn download_add(
         .db
         .get_download(id)
         .map_err(message)?
-        .ok_or_else(|| "download not found".to_string())?;
+        .ok_or_else(|| "Download não encontrado".to_string())?;
     Ok(DownloadView::from_record(&record))
 }
 
@@ -197,35 +197,11 @@ pub fn download_reveal(
 /// Only paths previously delivered by Tauri's native `DragDropEvent::Drop` are accepted.
 #[tauri::command]
 pub fn read_text_file(state: State<'_, AppState>, path: String) -> CommandResult<String> {
-    const MAX_BYTES: u64 = 8 * 1024 * 1024;
-    let raw = std::path::Path::new(&path);
-    if !raw.is_absolute() {
-        return Err("caminho inválido".to_string());
-    }
-    let is_txt = raw
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("txt"));
-    if !is_txt {
-        return Err("apenas listas .txt podem ser lidas".to_string());
-    }
-    let canonical = std::fs::canonicalize(raw).map_err(|_| "arquivo não encontrado".to_string())?;
-    let allowed = state
+    state
         .allowed_drop_paths
         .lock()
-        .map_err(|_| "falha ao validar arquivo".to_string())?
-        .remove(&canonical);
-    if !allowed {
-        return Err(
-            "leitura negada: apenas arquivos .txt arrastados para a janela podem ser lidos"
-                .to_string(),
-        );
-    }
-    let size = std::fs::metadata(&canonical).map_err(message)?.len();
-    if size > MAX_BYTES {
-        return Err("lista .txt muito grande".to_string());
-    }
-    std::fs::read_to_string(&canonical).map_err(message)
+        .unwrap_or_else(siphon_core::recover_lock)
+        .read(std::path::Path::new(&path))
 }
 
 #[tauri::command]
@@ -269,4 +245,12 @@ mod tests {
         let missing = tmp.join("siphon-definitely-missing-dir-123456");
         assert!(validate_destination_dir(&missing).is_err());
     }
+}
+
+#[test]
+fn invalid_id_is_localized() {
+    assert_eq!(
+        parse_id("bad").unwrap_err(),
+        "Identificador de download inválido"
+    );
 }

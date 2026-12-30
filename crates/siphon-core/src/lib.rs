@@ -13,3 +13,13 @@ pub mod scheduler;
 pub mod state;
 pub mod types;
 pub mod writer;
+
+/// Keep independent downloads running after a task panics inside a critical section.
+#[track_caller]
+pub fn recover_lock<T>(error: std::sync::PoisonError<T>) -> T {
+    eprintln!(
+        "siphon: recuperando acesso após falha em {}",
+        std::panic::Location::caller()
+    );
+    error.into_inner()
+}

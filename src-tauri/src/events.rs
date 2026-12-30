@@ -8,6 +8,36 @@ use tokio::sync::broadcast;
 use crate::dto::StateEvent;
 use crate::state::AppState;
 
+/// Do not include payloads, clipboard contents or local paths in diagnostics.
+pub(crate) fn report_failure<T, E>(operation: &str, result: Result<T, E>) {
+    if result.is_err() {
+        eprintln!("siphon: falha ao {operation}");
+    }
+}
+
+fn open_completed_folder(app: &AppHandle, id: uuid::Uuid) {
+    let Some(state) = app.try_state::<AppState>() else {
+        return;
+    };
+    match state.db.get_settings() {
+        Ok(settings) if settings.open_folder_on_complete => (),
+        Ok(_) => return,
+        Err(_) => {
+            eprintln!("siphon: falha ao consultar preferências");
+            return;
+        }
+    }
+    match state.db.get_download(id) {
+        Ok(Some(record)) => report_failure(
+            "abrir pasta de destino",
+            app.opener()
+                .open_path(record.dir.to_string_lossy().to_string(), None::<&str>),
+        ),
+        Ok(None) => (),
+        Err(_) => eprintln!("siphon: falha ao consultar download concluído"),
+    }
+}
+
 pub fn forward_queue_events(app: &AppHandle, mut events: broadcast::Receiver<QueueEvent>) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -15,34 +45,26 @@ pub fn forward_queue_events(app: &AppHandle, mut events: broadcast::Receiver<Que
             match events.recv().await {
                 Ok(QueueEvent::StateChanged { id, state, error }) => {
                     if state == DownloadState::Completed {
-                        if let Some(app_state) = app.try_state::<AppState>() {
-                            let open_folder = app_state
-                                .db
-                                .get_settings()
-                                .map(|settings| settings.open_folder_on_complete)
-                                .unwrap_or(false);
-                            if open_folder {
-                                if let Ok(Some(record)) = app_state.db.get_download(id) {
-                                    let _ = app.opener().open_path(
-                                        record.dir.to_string_lossy().to_string(),
-                                        None::<&str>,
-                                    );
-                                }
-                            }
-                        }
+                        open_completed_folder(&app, id);
                     }
-                    let _ = app.emit(
-                        "download:state",
-                        StateEvent {
-                            id: id.to_string(),
-                            state,
-                            error,
-                        },
+                    report_failure(
+                        "emitir estado",
+                        app.emit(
+                            "download:state",
+                            StateEvent {
+                                id: id.to_string(),
+                                state,
+                                error,
+                            },
+                        ),
                     );
                 }
                 // Some state changes were dropped: have the UI reload the list from the store.
                 Err(broadcast::error::RecvError::Lagged(_)) => {
-                    let _ = app.emit("downloads:resync", ());
+                    crate::events::report_failure(
+                        "solicitar sincronização",
+                        app.emit("downloads:resync", ()),
+                    );
                 }
                 Err(broadcast::error::RecvError::Closed) => break,
             }
@@ -56,7 +78,10 @@ pub fn forward_telemetry(app: &AppHandle, mut telemetry: broadcast::Receiver<Tel
         loop {
             match telemetry.recv().await {
                 Ok(batch) => {
-                    let _ = app.emit("telemetry:batch", batch);
+                    crate::events::report_failure(
+                        "emitir telemetria",
+                        app.emit("telemetry:batch", batch),
+                    );
                 }
                 Err(broadcast::error::RecvError::Lagged(_)) => continue,
                 Err(broadcast::error::RecvError::Closed) => break,

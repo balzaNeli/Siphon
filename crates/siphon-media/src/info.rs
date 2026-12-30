@@ -52,8 +52,9 @@ impl MediaInfo {
             // Video and audio downloaded separately, then merged.
             raw.requested_formats
                 .iter()
-                .map(|format| format.filesize.or(format.filesize_approx))
-                .sum::<Option<u64>>()
+                .try_fold(0u64, |total, format| {
+                    total.checked_add(format.filesize.or(format.filesize_approx)?)
+                })
         };
         Ok(Self {
             title: raw.title.unwrap_or_else(|| "video".to_string()),
@@ -94,6 +95,15 @@ mod tests {
         )
         .unwrap();
         assert_eq!(unknown.total_bytes, None);
+    }
+
+    #[test]
+    fn unrepresentable_stream_size_stays_unknown() {
+        let info = MediaInfo::parse(
+            r#"{"requested_formats":[{"filesize":18446744073709551615},{"filesize":1}]}"#,
+        )
+        .unwrap();
+        assert_eq!(info.total_bytes, None);
     }
 
     #[test]

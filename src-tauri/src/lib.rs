@@ -1,12 +1,12 @@
 mod clipboard;
 mod commands;
+mod drops;
 mod dto;
 mod events;
 mod source;
 mod state;
 mod tray;
 
-use std::collections::HashSet;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
@@ -78,7 +78,7 @@ pub fn run() {
                 db,
                 clipboard_monitoring: Arc::new(AtomicBool::new(settings.clipboard_monitoring)),
                 media,
-                allowed_drop_paths: Mutex::new(HashSet::new()),
+                allowed_drop_paths: Mutex::default(),
             });
             tray::build_tray(app)?;
             clipboard::spawn_clipboard_watcher(app.handle().clone());
@@ -91,19 +91,13 @@ pub fn run() {
                     }) = event
                     {
                         let state = handle.state::<AppState>();
-                        if let Ok(mut allowed) = state.allowed_drop_paths.lock() {
-                            for path in paths {
-                                let is_txt = path
-                                    .extension()
-                                    .and_then(|ext| ext.to_str())
-                                    .is_some_and(|ext| ext.eq_ignore_ascii_case("txt"));
-                                if is_txt {
-                                    if let Ok(canonical) = std::fs::canonicalize(path) {
-                                        allowed.insert(canonical);
-                                    }
-                                }
-                            }
-                        };
+                        let mut allowed = state
+                            .allowed_drop_paths
+                            .lock()
+                            .unwrap_or_else(siphon_core::recover_lock);
+                        for path in paths {
+                            allowed.allow(path);
+                        }
                     }
                 });
             }

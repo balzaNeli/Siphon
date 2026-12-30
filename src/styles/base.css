@@ -17,6 +17,10 @@ body {
   font-size: var(--font-body-size);
   line-height: 1.4;
   -webkit-font-smoothing: antialiased;
+}
+
+button,
+[data-tauri-drag-region] {
   user-select: none;
 }
 

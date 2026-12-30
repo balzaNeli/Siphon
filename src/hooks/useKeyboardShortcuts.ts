@@ -36,6 +36,7 @@ export function useKeyboardShortcuts({
       return;
     }
     const handler = (event: KeyboardEvent) => {
+      if (document.querySelector('[aria-modal="true"]')) return;
       const mod = event.ctrlKey || event.metaKey;
       const key = event.key.toLowerCase();
       const state = useDownloadsStore.getState();

@@ -41,7 +41,7 @@ export function UpdateUrlModal({ downloadId, onClose }: UpdateUrlModalProps) {
             setUrl(event.target.value);
             setError(null);
           }}
-          autoFocus
+          data-initial-focus
         />
       </label>
       {error && (
