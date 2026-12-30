@@ -90,10 +90,16 @@ Artefatos: instalador NSIS no Windows, AppImage e `.deb` no Linux.
 - Verificação de hash, persistência da fila e bandeja do sistema
 - Interface React com inspector e telemetria em lote
 
-### v0.2 (atual)
+### v0.2
 
 - Suporte a BitTorrent / Magnet no mesmo contrato do motor
 - Captura de streams e vídeo via yt-dlp / FFmpeg
+
+### [v0.3.2](https://github.com/balzaNeli/Siphon/releases/tag/v0.3.2) (atual)
+
+- Importe listas de até 8 MiB. Se um arquivo falhar, a importação continua com os demais. Cada link do YouTube tem sua própria escolha de formato.
+- O app mostra falhas das ferramentas de mídia. Ao sair pela bandeja, os downloads ativos pausam e os demais continuam na fila.
+- Consulte a [auditoria e os testes de regressão](docs/security-and-quality/AUDITORIA_1.md).
 
 Limitações conhecidas: torrents param de semear ao concluir, playlists não são capturadas (só o vídeo individual), pausar uma transmissão ao vivo retoma como um novo segmento, e um `.torrent` local precisa continuar no disco até o download terminar.
 

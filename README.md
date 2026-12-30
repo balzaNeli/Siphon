@@ -132,11 +132,17 @@ Artifacts: NSIS installer on Windows, AppImage and `.deb` on Linux.
 - BitTorrent / Magnet support on the same engine contract
 - Stream and video capture through yt-dlp / FFmpeg
 
-### v0.3.1 (current)
+### v0.3.1
 
 - Command palette, multi-selection batch actions, context menu, and taskbar progress
 - Sonner toasts and native OS drag-and-drop support
 - Security hardening (drop-scoped `.txt` reading, validated destination dirs, UPnP opt-in)
+
+### [v0.3.2](https://github.com/balzaNeli/Siphon/releases/tag/v0.3.2) (current)
+
+- Import lists up to 8 MiB. A failed file no longer stops the batch, and each YouTube link gets its own format choice.
+- Media tool failures now surface in the app. Closing the app from the tray pauses active downloads and leaves waiting items queued.
+- See the [audit and regression results](docs/security-and-quality/AUDITORIA_1.md).
 
 Known limitations: torrents stop seeding once complete, playlists are not captured (only
 the single video), pausing a live stream resumes it as a new segment, and a local `.torrent`

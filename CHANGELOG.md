@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-30
+
+### Fixed
+
+- Keep valid items when a list fails to load and prompt for each YouTube format in order.
+- Report media probe failures and retry temporary errors from yt-dlp.
+- Prevent queued downloads from starting during shutdown and report timeouts.
+- Restore text selection, improve keyboard focus and error announcements, and correct Portuguese status labels.
+
+### Security
+
+- Restrict dropped text files to one successful read of the validated target, with expiring permissions and an 8 MiB limit.
+- Update the minimatch development dependency to address GHSA-p9q2-3w37-w9wr.
+
 ## [0.3.1] - 2026-12-22
 
 ### Added
